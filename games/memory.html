@@ -1,0 +1,712 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="description" content="记忆翻牌小游戏 - 带音效">
+<title>记忆翻牌</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🧠</text></svg>">
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html,body { height:100%; }
+  body {
+    font-family:"Segoe UI","PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+    background: radial-gradient(1100px 650px at 50% -10%, #1b2a4e 0%, #101a33 45%, #070d1c 100%);
+    color:#e8f1ff; min-height:100vh; display:flex; align-items:center; justify-content:center; overflow:hidden;
+  }
+  #app { display:flex; flex-direction:column; align-items:center; gap:12px; padding:14px; }
+  header { display:flex; align-items:center; gap:12px; flex-wrap:wrap; justify-content:center; }
+  h1 {
+    font-size:28px; letter-spacing:4px; font-weight:800;
+    background:linear-gradient(90deg,#69f0ae,#4dd0e1,#a5d6a7,#76ff03);
+    -webkit-background-clip:text; background-clip:text; color:transparent;
+  }
+  header button {
+    background:rgba(255,255,255,.08); border:1px solid rgba(255,255,255,.15);
+    color:#d9e8ff; border-radius:8px; padding:4px 10px; font-size:13px; cursor:pointer; transition:.15s;
+  }
+  header button:hover { background:rgba(255,255,255,.18); }
+  header button.off { opacity:.45; }
+  #hud { display:flex; gap:10px; width:min(92vw,420px); }
+  .box {
+    flex:1; background:rgba(255,255,255,.06); border:1px solid rgba(255,255,255,.12);
+    border-radius:12px; padding:8px 10px; text-align:center;
+  }
+  .box .lbl { font-size:11px; letter-spacing:2px; color:#9fd8ff; }
+  .box .val { font-size:22px; font-weight:800; font-variant-numeric:tabular-nums; transition:transform .15s; display:inline-block; }
+  .box .val.pop { transform:scale(1.25); }
+  #boardWrap { position:relative; }
+  canvas#board {
+    display:block; width:min(92vw,420px); height:auto; border-radius:16px;
+    background:#081018; box-shadow:0 0 0 1px rgba(255,255,255,.12), 0 18px 50px rgba(0,0,0,.55);
+    touch-action:none;
+  }
+  #overlay {
+    position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center;
+    gap:12px; background:rgba(6,12,28,.78); backdrop-filter:blur(5px); border-radius:16px;
+    text-align:center; padding:18px; z-index:5;
+  }
+  #overlay.hidden { display:none; }
+  #overlay .big { font-size:34px; font-weight:800; letter-spacing:3px; }
+  #overlay .sub { font-size:13px; color:#b9dcff; line-height:2; }
+  #overlay .sub .k { display:inline-block; background:rgba(255,255,255,.14); border-radius:5px; padding:0 7px; font-size:12px; margin:0 2px; }
+  #overlay .sub .best { color:#ffd740; font-weight:700; }
+  #overlay .row { display:flex; gap:10px; }
+  #overlay .btn {
+    background:linear-gradient(135deg,#69f0ae,#00e676); border:none; color:#06381f; font-size:16px; font-weight:800;
+    padding:10px 28px; border-radius:999px; cursor:pointer; box-shadow:0 8px 24px rgba(105,240,174,.35);
+    transition:.15s; letter-spacing:1px;
+  }
+  #overlay .btn.blue {
+    background:linear-gradient(135deg,#40c4ff,#2979ff); color:#041a2e;
+    box-shadow:0 8px 24px rgba(64,196,255,.35);
+  }
+  #overlay .btn.ghost { background:rgba(255,255,255,.1); color:#fff; box-shadow:none; border:1px solid rgba(255,255,255,.25); }
+  #overlay .btn:hover { transform:translateY(-2px); }
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <h1>🧠 记忆翻牌</h1>
+    <button id="btnSfx" title="音效开关 (M)">🔊 音效</button>
+    <button id="btnMusic" title="音乐开关 (N)">🎵 音乐</button>
+  </header>
+  <div id="hud">
+    <div class="box"><div class="lbl">翻牌</div><div class="val" id="flips">0</div></div>
+    <div class="box"><div class="lbl">配对</div><div class="val" id="pairs">0/0</div></div>
+    <div class="box"><div class="lbl">用时</div><div class="val" id="time">0s</div></div>
+    <div class="box"><div class="lbl">最佳翻牌</div><div class="val" id="best">—</div></div>
+  </div>
+  <div id="boardWrap">
+    <canvas id="board" width="400" height="400"></canvas>
+    <div id="overlay"></div>
+  </div>
+</div>
+
+<script>
+'use strict';
+/* ============ 常量 ============ */
+const DIFFS = {
+  easy: { rows:4, cols:4, cell:96, pairs:8,  label:'简单 4×4' },
+  hard: { rows:4, cols:6, cell:64, pairs:12, label:'挑战 4×6' }
+};
+const COLORS = ['#ff5252','#ff9800','#ffd740','#c6ff00','#00e676','#18ffff',
+                '#448aff','#7c4dff','#f50057','#ff6e40','#64dd17','#00b0ff'];
+const SHAPES = ['circle','square','triangle','diamond','star','cross',
+                'crescent','hexagon','ring','heart'];
+const PREVIEW_SEC = 3;
+
+/* ============ 音效引擎 ============ */
+const Sound = {
+  ctx:null, master:null, musicGain:null,
+  sfxOn:true, musicOn:true, timer:null, step:0, nextTime:0,
+  STEP: 60/100/2,
+  BASS:[48,null,48,null,52,null,52,null,55,null,55,null,53,null,53,null,
+        45,null,45,null,48,null,48,null,50,null,50,null,53,null,53,null],
+  LEAD:[76,null,null,72,null,null,74,null,72,null,null,69,null,71,null,67,
+        null,76,null,72,null,null,74,null,72,null,76,null,79,null,81,79],
+  init(){
+    if(this.ctx) return;
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if(!AC) return;
+    this.ctx = new AC();
+    this.master = this.ctx.createGain();
+    this.master.gain.value = 0.5;
+    this.master.connect(this.ctx.destination);
+    this.musicGain = this.ctx.createGain();
+    this.musicGain.gain.value = 0.13;
+    this.musicGain.connect(this.master);
+  },
+  resume(){ if(this.ctx && this.ctx.state==='suspended') this.ctx.resume(); },
+  tone(f,dur,type,vol,slide,when){
+    if(!this.ctx || !this.sfxOn) return;
+    const t = when!==undefined ? when : this.ctx.currentTime;
+    const o = this.ctx.createOscillator(), g = this.ctx.createGain();
+    o.type = type;
+    o.frequency.setValueAtTime(Math.max(1,f), t);
+    if(slide) o.frequency.exponentialRampToValueAtTime(Math.max(1,f+slide), t+dur);
+    g.gain.setValueAtTime(0.0001,t);
+    g.gain.exponentialRampToValueAtTime(vol, t+0.012);
+    g.gain.exponentialRampToValueAtTime(0.0001, t+dur);
+    o.connect(g); g.connect(this.master);
+    o.start(t); o.stop(t+dur+0.05);
+  },
+  noise(dur,vol,freq,when){
+    if(!this.ctx || !this.sfxOn) return;
+    const t = when!==undefined ? when : this.ctx.currentTime;
+    const len = Math.max(1, Math.floor(this.ctx.sampleRate*dur));
+    const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+    const d = buf.getChannelData(0);
+    for(let i=0;i<len;i++) d[i] = Math.random()*2-1;
+    const src = this.ctx.createBufferSource();
+    src.buffer = buf;
+    const f = this.ctx.createBiquadFilter();
+    f.type = 'lowpass'; f.frequency.value = freq || 800;
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(vol, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t+dur);
+    src.connect(f); f.connect(g); g.connect(this.master);
+    src.start(t); src.stop(t+dur+0.02);
+  },
+  note(f,dur,type,vol,when){
+    if(!this.ctx || !this.musicOn) return;
+    const o = this.ctx.createOscillator(), g = this.ctx.createGain();
+    o.type = type; o.frequency.value = f;
+    g.gain.setValueAtTime(0.0001, when);
+    g.gain.exponentialRampToValueAtTime(vol, when+0.02);
+    g.gain.exponentialRampToValueAtTime(0.0001, when+dur);
+    o.connect(g); g.connect(this.musicGain);
+    o.start(when); o.stop(when+dur+0.05);
+  },
+  midi(m){ return 440*Math.pow(2,(m-69)/12); },
+  fx:{
+    flip(){ Sound.noise(0.05,0.05,2600); Sound.tone(520,0.05,'triangle',0.05); },
+    match(n){
+      const b = 523*Math.pow(2, Math.min(n,10)*2/12);   // 连击越高音调越高
+      const t = Sound.ctx ? Sound.ctx.currentTime : 0;
+      [0,4,7].forEach((s,i)=>Sound.tone(b*Math.pow(2,s/12),0.14,'triangle',0.14,0,t+i*0.07));
+    },
+    mismatch(){
+      const t = Sound.ctx ? Sound.ctx.currentTime : 0;
+      Sound.tone(233,0.16,'sawtooth',0.09,-50,t);
+      Sound.tone(175,0.22,'sawtooth',0.09,-40,t+0.13);
+    },
+    tick(){ Sound.tone(660,0.05,'sine',0.07); },
+    go(){ const t=Sound.ctx?Sound.ctx.currentTime:0; Sound.tone(880,0.09,'triangle',0.1,0,t); Sound.tone(1175,0.14,'triangle',0.1,0,t+0.09); },
+    win(){
+      [523,659,784,1047,1319,1568].forEach((f,i)=>Sound.tone(f,0.22,'triangle',0.15,0,(Sound.ctx?Sound.ctx.currentTime:0)+i*0.12));
+    },
+    record(){
+      const t0 = Sound.ctx ? Sound.ctx.currentTime+0.95 : 0;
+      [659,784,988,1319,1568,1976].forEach((f,i)=>Sound.tone(f,0.16,'triangle',0.14,0,t0+i*0.09));
+    }
+  },
+  startMusic(){
+    if(!this.ctx || !this.musicOn || this.timer) return;
+    this.nextTime = this.ctx.currentTime + 0.05;
+    this.step = 0;
+    this.timer = setInterval(()=>this.musicTick(), 80);
+  },
+  stopMusic(){ if(this.timer){ clearInterval(this.timer); this.timer=null; } },
+  musicTick(){
+    if(!this.musicOn){ this.stopMusic(); return; }
+    while(this.nextTime < this.ctx.currentTime + 0.35){
+      const i = this.step % 32;
+      const b = this.BASS[i]; if(b) this.note(this.midi(b), 0.25, 'sine', 0.09, this.nextTime);
+      const l = this.LEAD[i]; if(l) this.note(this.midi(l), 0.22, 'triangle', 0.045, this.nextTime);
+      this.nextTime += this.STEP;
+      this.step++;
+    }
+  }
+};
+
+/* ============ DOM ============ */
+const canvas = document.getElementById('board');
+const ctx = canvas.getContext('2d');
+const overlay = document.getElementById('overlay');
+const elFlips = document.getElementById('flips');
+const elPairs = document.getElementById('pairs');
+const elTime = document.getElementById('time');
+const elBest = document.getElementById('best');
+const btnSfx = document.getElementById('btnSfx');
+const btnMusic = document.getElementById('btnMusic');
+const dpr = Math.min(window.devicePixelRatio||1, 2);
+
+/* ============ 状态 ============ */
+let diff = 'easy', lastDiff = 'easy';
+let rows = 4, cols = 4, CELL = 96, W = 384, H = 384, totalPairs = 8;
+let cards = [], open = [], openResolved = false;
+let state = 'menu';               // menu | preview | playing | won
+let previewLeft = 0, prevTickSec = -1;
+let flips = 0, matched = 0, combo = 0, best = 0;
+let elapsed = 0, lastSec = -1, pendingTimer = 0, winTimer = 0;
+let parts = [], lastTs = 0;
+
+/* ============ 工具 ============ */
+function rrect(c,x,y,w,h,r){
+  c.beginPath();
+  c.moveTo(x+r,y);
+  c.arcTo(x+w,y,x+w,y+h,r);
+  c.arcTo(x+w,y+h,x,y+h,r);
+  c.arcTo(x,y+h,x,y,r);
+  c.arcTo(x,y,x+w,y,r);
+  c.closePath();
+}
+function pop(el){
+  el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop');
+}
+function getBest(d){
+  try{
+    const v = parseInt(localStorage.getItem(d==='easy'?'bestEasy':'bestHard')||'', 10);
+    return isFinite(v) ? v : 0;
+  }catch(e){ return 0; }
+}
+function setBest(d,v){
+  try{ localStorage.setItem(d==='easy'?'bestEasy':'bestHard', String(v)); }catch(e){}
+}
+function shuffle(a){
+  for(let i=a.length-1;i>0;i--){
+    const j = Math.floor(Math.random()*(i+1));
+    const t = a[i]; a[i] = a[j]; a[j] = t;
+  }
+  return a;
+}
+
+/* ============ 流程 ============ */
+function resizeCanvas(){
+  canvas.width = W*dpr; canvas.height = H*dpr;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  canvas.style.aspectRatio = W+' / '+H;
+}
+function buildDeck(){
+  const seq = [];
+  for(let i=0;i<totalPairs;i++) seq.push(i, i);
+  shuffle(seq);
+  cards = [];
+  let k = 0;
+  for(let r=0;r<rows;r++) for(let c=0;c<cols;c++){
+    cards.push({ x:c*CELL, y:r*CELL, pair:seq[k], reveal:true, prog:0, matched:false });
+    k++;
+  }
+}
+function startGame(d){
+  Sound.init(); Sound.resume();
+  diff = d; lastDiff = d;
+  const D = DIFFS[d];
+  rows = D.rows; cols = D.cols; CELL = D.cell; totalPairs = D.pairs;
+  W = cols*CELL; H = rows*CELL;
+  resizeCanvas();
+  buildDeck();                 // 预览阶段: 全部牌面朝上
+  flips = 0; matched = 0; combo = 0;
+  elapsed = 0; lastSec = -1;
+  open = []; openResolved = false;
+  pendingTimer = 0; winTimer = 0;
+  parts = [];
+  best = getBest(d);
+  elFlips.textContent = '0';
+  elPairs.textContent = '0/'+totalPairs;
+  elTime.textContent = '0s';
+  elBest.textContent = best ? best+' 次' : '—';
+  hideOverlay();
+  state = 'preview';
+  previewLeft = PREVIEW_SEC; prevTickSec = -1;
+  Sound.startMusic();
+}
+function tapCard(c){
+  if(c.matched || c.reveal) return;
+  flips++;
+  elFlips.textContent = flips;
+  pop(elFlips);
+  Sound.fx.flip();
+  c.reveal = true;
+  open.push(c);
+}
+function resolveOpen(){
+  const a = open[0], b = open[1];
+  if(a.pair === b.pair){
+    combo++;
+    matched += 2;
+    elPairs.textContent = matched+'/'+totalPairs;
+    pop(elPairs);
+    Sound.fx.match(combo);
+    for(const c of open){ c.matched = true; spawnParticles(c); }
+    open = []; openResolved = false;
+    if(matched >= totalPairs) winTimer = 0.7;
+  } else {
+    combo = 0;
+    Sound.fx.mismatch();
+    pendingTimer = 0.95;
+  }
+}
+function spawnParticles(card){
+  const col = COLORS[card.pair];
+  const cx = card.x + CELL/2, cy = card.y + CELL/2;
+  for(let i=0;i<14;i++){
+    const a = Math.random()*Math.PI*2, sp = 60+Math.random()*170;
+    parts.push({ x:cx, y:cy, vx:Math.cos(a)*sp, vy:Math.sin(a)*sp-40,
+                 life:0.6, max:0.6, size:3+Math.random()*3.5, color:col, grav:380 });
+  }
+}
+function win(){
+  if(state!=='playing') return;
+  state = 'won';
+  Sound.stopMusic();
+  Sound.fx.win();
+  let newRecord = false;
+  if(!best || flips < best){ best = flips; setBest(diff, flips); newRecord = true; }
+  if(newRecord) Sound.fx.record();
+  elBest.textContent = best+' 次';
+  overlay.innerHTML =
+    '<div class="big">🏆 全部配对成功!</div>' +
+    '<div class="sub">用时 <b>'+Math.floor(elapsed)+'</b> 秒 · 翻牌 <b>'+flips+'</b> 次<br>' +
+    (newRecord
+      ? '🎉 新纪录! 本难度最少翻牌 <b class="best">'+best+'</b> 次'
+      : '本难度最佳 <b class="best">'+best+'</b> 次') +
+    '<br><span class="k">Enter</span> 再来一局</div>' +
+    '<div class="row"><button class="btn" id="againBtn">再 来 一 局</button>' +
+    '<button class="btn ghost" id="menuBtn">返 回 菜 单</button></div>';
+  overlay.classList.remove('hidden');
+  document.getElementById('againBtn').addEventListener('click', ()=>startGame(lastDiff));
+  document.getElementById('menuBtn').addEventListener('click', showMenu);
+}
+function hideOverlay(){ overlay.classList.add('hidden'); }
+
+/* ============ 更新 ============ */
+function update(dt){
+  // 牌面翻转动画 (lerp)
+  for(const c of cards){
+    const t = c.reveal ? 1 : 0;
+    c.prog += (t - c.prog) * Math.min(1, dt*12);
+  }
+  // 预览倒计时
+  if(state === 'preview'){
+    previewLeft -= dt;
+    const sec = Math.ceil(previewLeft);
+    if(sec !== prevTickSec){ prevTickSec = sec; if(sec>0) Sound.fx.tick(); }
+    if(previewLeft <= 0){
+      state = 'playing';
+      elapsed = 0;
+      Sound.fx.go();
+      for(const c of cards) c.reveal = false;   // 盖回去, 开始计时
+    }
+  }
+  // 翻开判定
+  if(state === 'playing' && open.length===2 && !openResolved && open[0].prog>0.98 && open[1].prog>0.98){
+    openResolved = true;
+    resolveOpen();
+  }
+  // 配对失败停留后翻回
+  if(pendingTimer > 0){
+    pendingTimer -= dt;
+    if(pendingTimer <= 0){
+      for(const c of open) c.reveal = false;
+      open = []; openResolved = false;
+    }
+  }
+  // 胜利延迟
+  if(winTimer > 0){
+    winTimer -= dt;
+    if(winTimer <= 0) win();
+  }
+  // 计时
+  if(state === 'playing'){
+    elapsed += dt;
+    const s = Math.floor(elapsed);
+    if(s !== lastSec){
+      lastSec = s;
+      elTime.textContent = s+'s';
+      pop(elTime);
+    }
+  }
+  // 粒子
+  parts = parts.filter(p=>{
+    p.life -= dt;
+    p.vy += p.grav*dt;
+    p.x += p.vx*dt; p.y += p.vy*dt;
+    return p.life > 0;
+  });
+}
+
+/* ============ 图形绘制 (卡面图案, 不用 emoji) ============ */
+function shapePath(kind, s){
+  ctx.beginPath();
+  switch(kind){
+    case 'circle':
+      ctx.arc(0, 0, s, 0, Math.PI*2);
+      break;
+    case 'square':
+      rrect(ctx, -s*0.92, -s*0.92, s*1.84, s*1.84, s*0.32);
+      break;
+    case 'triangle':
+      ctx.moveTo(0, -s*1.02);
+      ctx.lineTo(s*0.98, s*0.7);
+      ctx.lineTo(-s*0.98, s*0.7);
+      ctx.closePath();
+      break;
+    case 'diamond':
+      ctx.moveTo(0, -s*1.02);
+      ctx.lineTo(s*0.78, 0);
+      ctx.lineTo(0, s*1.02);
+      ctx.lineTo(-s*0.78, 0);
+      ctx.closePath();
+      break;
+    case 'star':
+      for(let i=0;i<10;i++){
+        const r = i%2===0 ? s : s*0.45;
+        const a = -Math.PI/2 + i*Math.PI/5;
+        const x = r*Math.cos(a), y = r*Math.sin(a);
+        if(i) ctx.lineTo(x,y); else ctx.moveTo(x,y);
+      }
+      ctx.closePath();
+      break;
+    case 'cross':
+      rrect(ctx, -s*0.34, -s*1.02, s*0.68, s*2.04, s*0.26);
+      rrect(ctx, -s*1.02, -s*0.34, s*2.04, s*0.68, s*0.26);
+      break;
+    case 'crescent':
+      ctx.arc(0, 0, s, 0, Math.PI*2);
+      ctx.arc(s*0.48, -s*0.25, s*0.88, 0, Math.PI*2, true);
+      break;
+    case 'hexagon':
+      for(let i=0;i<6;i++){
+        const a = i*Math.PI/3 - Math.PI/6;
+        const x = s*Math.cos(a), y = s*Math.sin(a);
+        if(i) ctx.lineTo(x,y); else ctx.moveTo(x,y);
+      }
+      ctx.closePath();
+      break;
+    case 'ring':
+      ctx.arc(0, 0, s*0.72, 0, Math.PI*2);
+      break;
+    case 'heart':
+      ctx.moveTo(0, s*0.82);
+      ctx.bezierCurveTo(-s*1.05, -s*0.35, -s*0.42, -s*1.05, 0, -s*0.22);
+      ctx.bezierCurveTo(s*0.42, -s*1.05, s*1.05, -s*0.35, 0, s*0.82);
+      break;
+  }
+}
+function drawBack(cw, ch, r){
+  const g = ctx.createLinearGradient(0, -ch/2, 0, ch/2);
+  g.addColorStop(0, '#23323c');
+  g.addColorStop(1, '#101a21');
+  ctx.fillStyle = g;
+  rrect(ctx, -cw/2, -ch/2, cw, ch, r);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255,255,255,0.14)';
+  ctx.lineWidth = 1.5;
+  rrect(ctx, -cw/2, -ch/2, cw, ch, r);
+  ctx.stroke();
+  ctx.save();
+  rrect(ctx, -cw/2, -ch/2, cw, ch, r);
+  ctx.clip();
+  // 斜纹纹理
+  ctx.strokeStyle = 'rgba(255,255,255,0.05)';
+  ctx.lineWidth = 1;
+  for(let d=-ch; d<cw+ch; d+=7){
+    ctx.beginPath();
+    ctx.moveTo(-cw/2+d, ch/2);
+    ctx.lineTo(cw/2+d, -ch/2);
+    ctx.stroke();
+  }
+  // 内框 + 中心菱形标志
+  ctx.strokeStyle = 'rgba(255,255,255,0.09)';
+  ctx.lineWidth = 1.5;
+  rrect(ctx, -cw*0.32, -ch*0.32, cw*0.64, ch*0.64, 6);
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(105,240,174,0.75)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(0, -ch*0.18); ctx.lineTo(cw*0.14, 0);
+  ctx.lineTo(0, ch*0.18);  ctx.lineTo(-cw*0.14, 0);
+  ctx.closePath();
+  ctx.stroke();
+  ctx.fillStyle = 'rgba(105,240,174,0.9)';
+  ctx.beginPath(); ctx.arc(0, 0, 2.5, 0, Math.PI*2); ctx.fill();
+  ctx.restore();
+}
+function drawFace(card, cw, ch, r){
+  const col = COLORS[card.pair];
+  const kind = SHAPES[card.pair];
+  const s = CELL*0.26;
+  // 卡面底色
+  ctx.fillStyle = col + '24';
+  rrect(ctx, -cw/2, -ch/2, cw, ch, r);
+  ctx.fill();
+  ctx.globalAlpha = 0.55;
+  ctx.strokeStyle = col;
+  ctx.lineWidth = 1.5;
+  rrect(ctx, -cw/2, -ch/2, cw, ch, r);
+  ctx.stroke();
+  ctx.globalAlpha = 1;
+  if(kind === 'ring'){
+    ctx.strokeStyle = col;
+    ctx.lineWidth = s*0.55;
+    ctx.beginPath(); ctx.arc(0, 0, s*0.75, 0, Math.PI*2); ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,255,255,0.35)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.arc(0, 0, s*0.75, 0, Math.PI*2); ctx.stroke();
+    return;
+  }
+  // 图形主体
+  shapePath(kind, s);
+  ctx.fillStyle = col;
+  if(kind === 'crescent') ctx.fill('evenodd'); else ctx.fill();
+  // 顶部高光
+  ctx.save();
+  ctx.clip(kind === 'crescent' ? 'evenodd' : undefined);
+  const g = ctx.createLinearGradient(0, -s, 0, s);
+  g.addColorStop(0, 'rgba(255,255,255,0.38)');
+  g.addColorStop(0.55, 'rgba(255,255,255,0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(-s*1.2, -s*1.2, s*2.4, s*2.4);
+  ctx.restore();
+  if(kind !== 'crescent'){
+    ctx.strokeStyle = 'rgba(255,255,255,0.28)';
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+  }
+}
+function drawCard(card, ts){
+  const cx = card.x + CELL/2, cy = card.y + CELL/2;
+  const flip = Math.cos(card.prog * Math.PI);   // 1=背面 0=侧边 -1=正面 (scaleX 翻转)
+  const showBack = card.prog < 0.5;
+  const cw = CELL*0.84, ch = CELL*0.84, r = cw*0.18;
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.scale(Math.max(Math.abs(flip), 0.02), 1);
+  if(card.matched){
+    const pulse = 1 + 0.05*Math.sin(ts*0.008);
+    ctx.shadowColor = COLORS[card.pair];
+    ctx.shadowBlur = 16;
+    ctx.scale(pulse, pulse);
+  }
+  if(showBack) drawBack(cw, ch, r);
+  else drawFace(card, cw, ch, r);
+  ctx.restore();
+}
+
+/* ============ 绘制 ============ */
+function draw(ts){
+  ctx.clearRect(0, 0, W, H);
+  // 棋盘底
+  ctx.fillStyle = '#081018';
+  ctx.fillRect(0, 0, W, H);
+  for(let r=0;r<rows;r++) for(let c=0;c<cols;c++){
+    if((r+c)%2===0){
+      ctx.fillStyle = 'rgba(255,255,255,0.03)';
+      ctx.fillRect(c*CELL, r*CELL, CELL, CELL);
+    }
+  }
+  // 卡牌
+  for(const c of cards) drawCard(c, ts);
+  // 粒子
+  for(const p of parts){
+    ctx.globalAlpha = Math.max(0, p.life/p.max);
+    ctx.fillStyle = p.color;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, Math.max(0.5, p.size*(p.life/p.max)), 0, Math.PI*2);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+  // 预览记忆提示
+  if(state === 'preview'){
+    ctx.fillStyle = 'rgba(0,0,0,0.5)';
+    rrect(ctx, W/2-120, 12, 240, 34, 10);
+    ctx.fill();
+    ctx.fillStyle = '#b9dcff';
+    ctx.font = '600 15px "Segoe UI","Microsoft YaHei",sans-serif';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText('记忆阶段 — 记住每张牌的位置!', W/2, 29);
+    const sec = Math.ceil(previewLeft);
+    const alpha = Math.min(1, previewLeft*3);
+    ctx.globalAlpha = alpha;
+    ctx.font = '800 58px "Segoe UI","Microsoft YaHei",sans-serif';
+    ctx.shadowColor = '#69f0ae';
+    ctx.shadowBlur = 22;
+    ctx.fillStyle = '#e8ffef';
+    ctx.fillText(String(sec), W/2, H/2);
+    ctx.shadowBlur = 0;
+    ctx.font = '600 15px "Segoe UI","Microsoft YaHei",sans-serif';
+    ctx.fillStyle = '#b9dcff';
+    ctx.fillText(PREVIEW_SEC+' 秒后盖牌计时', W/2, H/2+38);
+    ctx.globalAlpha = 1;
+    ctx.textAlign = 'start'; ctx.textBaseline = 'alphabetic';
+  }
+}
+
+/* ============ 主循环 ============ */
+function loop(ts){
+  requestAnimationFrame(loop);
+  if(!lastTs) lastTs = ts;
+  const dt = Math.min((ts-lastTs)/1000, 0.25);
+  lastTs = ts;
+  update(dt);
+  draw(ts);
+}
+
+/* ============ 交互: 鼠标 / 触屏 ============ */
+function canvasPos(e){
+  const rect = canvas.getBoundingClientRect();
+  return {
+    x: (e.clientX-rect.left) * (W/rect.width),
+    y: (e.clientY-rect.top) * (H/rect.height)
+  };
+}
+let tapStart = null;
+canvas.addEventListener('pointerdown', e=>{ tapStart = {x:e.clientX, y:e.clientY}; });
+canvas.addEventListener('pointerup', e=>{
+  if(!tapStart) return;
+  const dx = e.clientX-tapStart.x, dy = e.clientY-tapStart.y;
+  tapStart = null;
+  if(Math.abs(dx) >= 20 || Math.abs(dy) >= 20) return;   // 忽略滑动
+  Sound.init(); Sound.resume();
+  if(state !== 'playing' || winTimer > 0) return;
+  if(open.length >= 2 || pendingTimer > 0) return;
+  const p = canvasPos(e);
+  const c = Math.floor(p.x/CELL), r = Math.floor(p.y/CELL);
+  if(c<0 || c>=cols || r<0 || r>=rows) return;
+  tapCard(cards[r*cols+c]);
+});
+
+/* ============ 键盘 ============ */
+window.addEventListener('keydown', e=>{
+  if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown',' '].includes(e.key)) e.preventDefault();
+  Sound.init(); Sound.resume();
+  const k = e.key;
+  if(k==='m'||k==='M'){ toggleSfx(); return; }
+  if(k==='n'||k==='N'){ toggleMusic(); return; }
+  if(k==='r'||k==='R'){ if(state!=='menu') startGame(lastDiff); return; }
+  if(k==='1'){ if(state==='menu') startGame('easy'); return; }
+  if(k==='2'){ if(state==='menu') startGame('hard'); return; }
+  if(k==='Enter' && !e.repeat){
+    if(state==='menu') startGame('easy');
+    else if(state==='won') startGame(lastDiff);
+    return;
+  }
+});
+
+/* ============ 音效开关 ============ */
+function toggleSfx(){
+  Sound.sfxOn = !Sound.sfxOn;
+  btnSfx.textContent = Sound.sfxOn ? '🔊 音效' : '🔇 静音';
+  btnSfx.classList.toggle('off', !Sound.sfxOn);
+  if(Sound.sfxOn && Sound.ctx) Sound.fx.match(3);
+}
+function toggleMusic(){
+  Sound.musicOn = !Sound.musicOn;
+  btnMusic.textContent = Sound.musicOn ? '🎵 音乐' : '🎵 已关';
+  btnMusic.classList.toggle('off', !Sound.musicOn);
+  if(Sound.musicOn) Sound.startMusic(); else Sound.stopMusic();
+}
+btnSfx.addEventListener('click', toggleSfx);
+btnMusic.addEventListener('click', toggleMusic);
+
+/* ============ 菜单 ============ */
+function showMenu(){
+  state = 'menu';
+  Sound.stopMusic();
+  const be = getBest('easy'), bh = getBest('hard');
+  overlay.innerHTML =
+    '<div class="big">🧠 记忆翻牌</div>' +
+    '<div class="sub">翻开卡牌找出所有配对<br>' +
+    '开始前有 <b>3 秒</b> 时间预览全部牌面, 要用心记住!<br>' +
+    '配对成功会连续加分音, 翻牌次数越少越好<br>' +
+    '简单最佳 <b class="best">'+(be?be+' 次':'—')+'</b> · 挑战最佳 <b class="best">'+(bh?bh+' 次':'—')+'</b><br>' +
+    '<span class="k">M</span> 音效 · <span class="k">N</span> 音乐 · <span class="k">R</span> 重开 · 手机支持点按</div>' +
+    '<div class="row">' +
+    '<button class="btn" id="easyBtn">简 单 4×4</button>' +
+    '<button class="btn blue" id="hardBtn">挑 战 4×6</button>' +
+    '</div>';
+  overlay.classList.remove('hidden');
+  document.getElementById('easyBtn').addEventListener('click', ()=>startGame('easy'));
+  document.getElementById('hardBtn').addEventListener('click', ()=>startGame('hard'));
+}
+
+/* ============ 启动 ============ */
+resizeCanvas();
+showMenu();
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>

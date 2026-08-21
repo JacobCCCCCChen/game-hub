@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="小游戏合集 - 全部单文件、零依赖、带音效">
+<title>🎮 小游戏合集</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body {
+    font-family:"Segoe UI","PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+    background: radial-gradient(1200px 700px at 50% -10%, #1b2a4a 0%, #0d1428 45%, #070b18 100%);
+    color:#e8edff; min-height:100vh; padding:30px 18px 50px;
+  }
+  header { text-align:center; margin-bottom:28px; }
+  h1 {
+    font-size:34px; letter-spacing:4px; font-weight:800;
+    background:linear-gradient(90deg,#7ff9ff,#b388ff,#ff8fab,#ffd600);
+    -webkit-background-clip:text; background-clip:text; color:transparent;
+  }
+  .sub { color:#9fb2e8; font-size:14px; margin-top:8px; }
+  .grid {
+    display:grid; grid-template-columns:repeat(auto-fill, minmax(240px, 1fr));
+    gap:16px; max-width:1080px; margin:0 auto;
+  }
+  .card {
+    display:flex; flex-direction:column; gap:8px;
+    background:rgba(255,255,255,.055); border:1px solid rgba(255,255,255,.12);
+    border-radius:16px; padding:18px; text-decoration:none; color:inherit;
+    transition:.18s; position:relative; overflow:hidden;
+  }
+  .card:hover { transform:translateY(-4px); border-color:rgba(255,255,255,.35); background:rgba(255,255,255,.09); }
+  .card .icon { font-size:38px; }
+  .card .name { font-size:18px; font-weight:700; letter-spacing:1px; }
+  .card .desc { font-size:12.5px; color:#aab8e0; line-height:1.6; flex:1; }
+  .card .tag {
+    align-self:flex-start; font-size:11px; color:#9fe8c0; background:rgba(105,240,174,.12);
+    border:1px solid rgba(105,240,174,.3); border-radius:999px; padding:2px 10px;
+  }
+  .card.new::after {
+    content:"NEW"; position:absolute; top:12px; right:-28px; transform:rotate(45deg);
+    background:linear-gradient(135deg,#ff8fab,#c77dff); color:#fff; font-size:10px; font-weight:800;
+    padding:3px 34px; letter-spacing:1px;
+  }
+  footer { text-align:center; color:#5c6b96; font-size:12px; margin-top:30px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>🎮 小游戏合集</h1>
+  <div class="sub">全部单文件 · 零依赖 · 内置合成音效与音乐 · 双击即玩</div>
+</header>
+<div class="grid">
+  <a class="card" href="tetris.html" target="_blank">
+    <div class="icon">🧱</div><div class="name">俄罗斯方块</div>
+    <div class="desc">经典下落消除 · 7-bag 随机 · 暂存/幽灵落点 · 等级加速 · 最高分</div>
+    <div class="tag">键盘 + 触屏</div>
+  </a>
+  <a class="card" href="moumou_battle.html" target="_blank">
+    <div class="icon">💩</div><div class="name">牟牟牛大战牟牟狗</div>
+    <div class="desc">🐮vs🐶 互相丢屎 · 双人/人机 · 跳跃躲避 · 随机掉落道具与炸弹</div>
+    <div class="tag">双人键盘 / 人机</div>
+  </a>
+  <a class="card" href="game2048.html" target="_blank">
+    <div class="icon">2048</div><div class="name">2048</div>
+    <div class="desc">数字合并 · 滑动动画 · 撤销/暂停 · 合成 2048 获胜</div>
+    <div class="tag">键盘 + 滑动</div>
+  </a>
+  <a class="card" href="snake.html" target="_blank">
+    <div class="icon">🐍</div><div class="name">贪吃蛇</div>
+    <div class="desc">吃🍎变长加速 · 会眨眼的蛇头 · 方向缓冲 · 吃满棋盘通关</div>
+    <div class="tag">键盘 + 滑动</div>
+  </a>
+  <a class="card new" href="whack.html" target="_blank">
+    <div class="icon">🔨</div><div class="name">打地鼠</div>
+    <div class="desc">限时敲地鼠 · 金地鼠加分 · 炸弹地鼠扣命 · 连击系统</div>
+    <div class="tag">鼠标 / 触屏</div>
+  </a>
+  <a class="card new" href="breakout.html" target="_blank">
+    <div class="icon">🧱</div><div class="name">弹球打砖块</div>
+    <div class="desc">挡板接球砸砖 · 彩虹砖层 · 关卡递增 · 连击加成</div>
+    <div class="tag">鼠标 / 键盘 / 触屏</div>
+  </a>
+  <a class="card new" href="shooter.html" target="_blank">
+    <div class="icon">✈️</div><div class="name">飞机大战</div>
+    <div class="desc">竖版射击 · 三种敌机 · 双发/护盾/清屏道具 · 滚动星空</div>
+    <div class="tag">键盘 / 触屏</div>
+  </a>
+  <a class="card new" href="catch.html" target="_blank">
+    <div class="icon">🧺</div><div class="name">接水果</div>
+    <div class="desc">篮子接水果躲炸弹 · 五种水果 · 金苹果 · 连击计分</div>
+    <div class="tag">鼠标 / 键盘 / 触屏</div>
+  </a>
+  <a class="card new" href="minesweeper.html" target="_blank">
+    <div class="icon">💣</div><div class="name">扫雷</div>
+    <div class="desc">初级/中级/高级 · 首次点击安全 · 插旗计时 · 分难度最佳记录</div>
+    <div class="tag">鼠标 / 触屏</div>
+  </a>
+  <a class="card new" href="memory.html" target="_blank">
+    <div class="icon">🃏</div><div class="name">记忆翻牌</div>
+    <div class="desc">预览记忆后翻牌配对 · 3D 翻转 · 两种难度 · 最少翻牌记录</div>
+    <div class="tag">鼠标 / 触屏</div>
+  </a>
+  <a class="card new" href="gomoku.html" target="_blank">
+    <div class="icon">⚫⚪</div><div class="name">五子棋</div>
+    <div class="desc">15×15 人机对战 · 攻防评估 AI · 悔棋 · 胜负统计</div>
+    <div class="tag">鼠标 / 触屏</div>
+  </a>
+  <a class="card new" href="flappy.html" target="_blank">
+    <div class="icon">🐦</div><div class="name">Flappy 小鸟</div>
+    <div class="desc">点按飞行躲管道 · 扑翅动画 · 难度递增 · 破纪录提示</div>
+    <div class="tag">空格 / 点击 / 触屏</div>
+  </a>
+</div>
+<footer>12 款小游戏 · 均为单文件 HTML · 音效与音乐由 Web Audio 实时合成</footer>
+</body>
+</html>

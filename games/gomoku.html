@@ -1,0 +1,628 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="description" content="五子棋人机对战小游戏 - 带音效">
+<title>五子棋</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>⚫</text></svg>">
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html,body { height:100%; }
+  body {
+    font-family:"Segoe UI","PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+    background: radial-gradient(1100px 650px at 50% -10%, #2c3042 0%, #171a26 45%, #0a0b12 100%);
+    color:#f3ead9; min-height:100vh; display:flex; align-items:center; justify-content:center; overflow:hidden;
+  }
+  #app { display:flex; flex-direction:column; align-items:center; gap:12px; padding:14px; }
+  header { display:flex; align-items:center; gap:12px; flex-wrap:wrap; justify-content:center; }
+  h1 {
+    font-size:28px; letter-spacing:4px; font-weight:800;
+    background:linear-gradient(90deg,#ffd54f,#ffb74d,#ff8a65,#ffe082);
+    -webkit-background-clip:text; background-clip:text; color:transparent;
+  }
+  header button {
+    background:rgba(255,255,255,.08); border:1px solid rgba(255,255,255,.15);
+    color:#ffe9c9; border-radius:8px; padding:4px 10px; font-size:13px; cursor:pointer; transition:.15s;
+  }
+  header button:hover { background:rgba(255,255,255,.18); }
+  header button.off { opacity:.45; }
+  #hud { display:flex; gap:8px; width:min(92vw,500px); align-items:stretch; }
+  .box {
+    flex:1; background:rgba(255,255,255,.06); border:1px solid rgba(255,255,255,.12);
+    border-radius:12px; padding:8px 6px; text-align:center; min-width:0;
+  }
+  .box .lbl { font-size:11px; letter-spacing:2px; color:#ffd08a; }
+  .box .val { font-size:22px; font-weight:800; font-variant-numeric:tabular-nums; display:inline-block; }
+  .box.tbox { flex:1.7; }
+  .box.tbox .val { font-size:15px; letter-spacing:1px; }
+  #btnUndo {
+    background:rgba(255,255,255,.08); border:1px solid rgba(255,255,255,.15); color:#ffe9c9;
+    border-radius:12px; font-size:13px; cursor:pointer; min-width:54px; line-height:1.35; transition:.15s;
+  }
+  #btnUndo:hover { background:rgba(255,255,255,.18); }
+  #btnUndo:disabled { opacity:.4; cursor:default; }
+  #boardWrap { position:relative; }
+  canvas#board {
+    display:block; width:min(92vw,500px); height:auto; aspect-ratio:1/1; border-radius:16px;
+    background:#c0853f; box-shadow:0 0 0 1px rgba(255,255,255,.12), 0 18px 50px rgba(0,0,0,.55);
+    touch-action:none;
+  }
+  #overlay {
+    position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center;
+    gap:12px; background:rgba(10,11,18,.78); backdrop-filter:blur(5px); border-radius:16px;
+    text-align:center; padding:18px; z-index:5;
+  }
+  #overlay.hidden { display:none; }
+  #overlay .big { font-size:34px; font-weight:800; letter-spacing:3px; }
+  #overlay .sub { font-size:13px; color:#f0d9b0; line-height:2; }
+  #overlay .sub .k { display:inline-block; background:rgba(255,255,255,.14); border-radius:5px; padding:0 7px; font-size:12px; margin:0 2px; }
+  #overlay .row { display:flex; gap:10px; flex-wrap:wrap; justify-content:center; }
+  #overlay .btn {
+    background:linear-gradient(135deg,#ffd54f,#ff9800); border:none; color:#3d2500; font-size:16px; font-weight:800;
+    padding:10px 26px; border-radius:999px; cursor:pointer; box-shadow:0 8px 24px rgba(255,167,38,.35);
+    transition:.15s; letter-spacing:1px;
+  }
+  #overlay .btn.ghost { background:rgba(255,255,255,.1); color:#fff; box-shadow:none; border:1px solid rgba(255,255,255,.25); }
+  #overlay .btn:hover { transform:translateY(-2px); }
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <h1>⚫⚪ 五子棋</h1>
+    <button id="btnSfx" title="音效开关 (M)">🔊 音效</button>
+    <button id="btnMusic" title="音乐开关 (N)">🎵 音乐</button>
+  </header>
+  <div id="hud">
+    <div class="box tbox"><div class="lbl">回合</div><div class="val" id="turn">选择先手</div></div>
+    <div class="box"><div class="lbl">胜</div><div class="val" id="wins">0</div></div>
+    <div class="box"><div class="lbl">负</div><div class="val" id="losses">0</div></div>
+    <div class="box"><div class="lbl">平</div><div class="val" id="draws">0</div></div>
+    <button id="btnUndo" title="悔棋 (U)">↩<br>悔棋</button>
+  </div>
+  <div id="boardWrap">
+    <canvas id="board" width="480" height="480"></canvas>
+    <div id="overlay"></div>
+  </div>
+</div>
+
+<script>
+'use strict';
+/* ============ 常量 ============ */
+const GRID = 15, S = 480, MARGIN = 30;
+const CELL = (S - MARGIN*2) / (GRID - 1);       // 30
+const HUMAN = 1, AI = 2;
+const DIRS = [[1,0],[0,1],[1,1],[1,-1]];        // 横 / 竖 / 两斜
+
+/* ============ 音效引擎 ============ */
+const Sound = {
+  ctx:null, master:null, musicGain:null,
+  sfxOn:true, musicOn:true, timer:null, step:0, nextTime:0,
+  STEP: 60/100/2,
+  BASS:[45,null,45,null,48,null,48,null,43,null,43,null,40,null,40,null,
+        45,null,45,null,48,null,48,null,50,null,50,null,48,null,48,null],
+  LEAD:[69,null,null,72,74,null,72,null,69,null,null,67,null,69,null,null,
+        69,null,null,72,76,null,74,null,72,null,null,69,null,67,null,null],
+  init(){
+    if(this.ctx) return;
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if(!AC) return;
+    this.ctx = new AC();
+    this.master = this.ctx.createGain();
+    this.master.gain.value = 0.5;
+    this.master.connect(this.ctx.destination);
+    this.musicGain = this.ctx.createGain();
+    this.musicGain.gain.value = 0.13;
+    this.musicGain.connect(this.master);
+  },
+  resume(){ if(this.ctx && this.ctx.state==='suspended') this.ctx.resume(); },
+  tone(f,dur,type,vol,slide,when){
+    if(!this.ctx || !this.sfxOn) return;
+    const t = when!==undefined ? when : this.ctx.currentTime;
+    const o = this.ctx.createOscillator(), g = this.ctx.createGain();
+    o.type = type;
+    o.frequency.setValueAtTime(Math.max(1,f), t);
+    if(slide) o.frequency.exponentialRampToValueAtTime(Math.max(1,f+slide), t+dur);
+    g.gain.setValueAtTime(0.0001,t);
+    g.gain.exponentialRampToValueAtTime(vol, t+0.012);
+    g.gain.exponentialRampToValueAtTime(0.0001, t+dur);
+    o.connect(g); g.connect(this.master);
+    o.start(t); o.stop(t+dur+0.05);
+  },
+  noise(dur,vol,freq,when){
+    if(!this.ctx || !this.sfxOn) return;
+    const t = when!==undefined ? when : this.ctx.currentTime;
+    const n = Math.max(1, Math.floor(this.ctx.sampleRate*dur));
+    const buf = this.ctx.createBuffer(1, n, this.ctx.sampleRate);
+    const d = buf.getChannelData(0);
+    for(let i=0;i<n;i++) d[i] = (Math.random()*2-1)*(1-i/n);
+    const src = this.ctx.createBufferSource();
+    src.buffer = buf;
+    const f = this.ctx.createBiquadFilter();
+    f.type = 'lowpass'; f.frequency.value = freq || 1000;
+    const g = this.ctx.createGain();
+    g.gain.value = vol;
+    src.connect(f); f.connect(g); g.connect(this.master);
+    src.start(t); src.stop(t+dur+0.05);
+  },
+  note(f,dur,type,vol,when){
+    if(!this.ctx || !this.musicOn) return;
+    const o = this.ctx.createOscillator(), g = this.ctx.createGain();
+    o.type = type; o.frequency.value = f;
+    g.gain.setValueAtTime(0.0001, when);
+    g.gain.exponentialRampToValueAtTime(vol, when+0.02);
+    g.gain.exponentialRampToValueAtTime(0.0001, when+dur);
+    o.connect(g); g.connect(this.musicGain);
+    o.start(when); o.stop(when+dur+0.05);
+  },
+  midi(m){ return 440*Math.pow(2,(m-69)/12); },
+  fx:{
+    place(){ Sound.tone(150,0.16,'sine',0.5,-90); Sound.noise(0.05,0.1,800); },            // 落子: 木质闷响
+    threat(){ const t=Sound.ctx?Sound.ctx.currentTime:0; Sound.tone(540,0.08,'square',0.09,0,t); Sound.tone(820,0.1,'square',0.09,0,t+0.08); }, // 威胁
+    win(){ [523,659,784,1047,1319].forEach((f,i)=>Sound.tone(f,0.18,'triangle',0.15,0,(Sound.ctx?Sound.ctx.currentTime:0)+i*0.1)); },
+    lose(){ [392,330,262,196,131].forEach((f,i)=>Sound.tone(f,0.26,'sawtooth',0.12,-20,(Sound.ctx?Sound.ctx.currentTime:0)+i*0.18)); },
+    draw(){ const t=Sound.ctx?Sound.ctx.currentTime:0; Sound.tone(440,0.16,'sine',0.12,0,t); Sound.tone(440,0.16,'sine',0.12,0,t+0.2); Sound.tone(587,0.2,'sine',0.12,0,t+0.4); }
+  },
+  startMusic(){
+    if(!this.ctx || !this.musicOn || this.timer) return;
+    this.nextTime = this.ctx.currentTime + 0.05;
+    this.step = 0;
+    this.timer = setInterval(()=>this.musicTick(), 80);
+  },
+  stopMusic(){ if(this.timer){ clearInterval(this.timer); this.timer=null; } },
+  musicTick(){
+    if(!this.musicOn){ this.stopMusic(); return; }
+    while(this.nextTime < this.ctx.currentTime + 0.35){
+      const i = this.step % 32;
+      const b = this.BASS[i]; if(b) this.note(this.midi(b), 0.25, 'sine', 0.09, this.nextTime);
+      const l = this.LEAD[i]; if(l) this.note(this.midi(l), 0.22, 'triangle', 0.045, this.nextTime);
+      this.nextTime += this.STEP;
+      this.step++;
+    }
+  }
+};
+
+/* ============ DOM ============ */
+const canvas = document.getElementById('board');
+const ctx = canvas.getContext('2d');
+const overlay = document.getElementById('overlay');
+const elTurn = document.getElementById('turn');
+const elWins = document.getElementById('wins');
+const elLosses = document.getElementById('losses');
+const elDraws = document.getElementById('draws');
+const btnUndo = document.getElementById('btnUndo');
+const btnSfx = document.getElementById('btnSfx');
+const btnMusic = document.getElementById('btnMusic');
+const dpr = Math.min(window.devicePixelRatio||1, 2);
+canvas.width = S*dpr; canvas.height = S*dpr;
+ctx.scale(dpr, dpr);
+
+/* ============ 状态 ============ */
+let board = Array.from({length:GRID}, ()=>new Array(GRID).fill(0));
+let history = [], lastMove = null, winLine = null, lastResult = null;
+let state = 'menu', turn = HUMAN, currentFirst = 'player';
+let aiThinking = false, aiTimer = null, winPulse = 0;
+let cursorX = 7, cursorY = 7, hover = null;
+let stats = {w:0, l:0, d:0};
+try{ stats = Object.assign({w:0,l:0,d:0}, JSON.parse(localStorage.getItem('gomoku_stats')||'{}')); }catch(e){}
+updateStats();
+
+/* ============ 工具 ============ */
+function rrect(c,x,y,w,h,r){
+  c.beginPath();
+  c.moveTo(x+r,y);
+  c.arcTo(x+w,y,x+w,y+h,r);
+  c.arcTo(x+w,y+h,x,y+h,r);
+  c.arcTo(x,y+h,x,y,r);
+  c.arcTo(x,y,x+w,y,r);
+  c.closePath();
+}
+function inBoard(x,y){ return x>=0 && x<GRID && y>=0 && y<GRID; }
+function other(p){ return p===HUMAN ? AI : HUMAN; }
+function firstPlayerNum(){ return currentFirst==='player' ? HUMAN : AI; }
+function saveStats(){ try{ localStorage.setItem('gomoku_stats', JSON.stringify(stats)); }catch(e){} }
+function updateStats(){
+  elWins.textContent = stats.w;
+  elLosses.textContent = stats.l;
+  elDraws.textContent = stats.d;
+}
+function updateUndoBtn(){ btnUndo.disabled = history.length===0; }
+function updateTurnLabel(){
+  if(state==='menu'){ elTurn.textContent = '选择先手'; }
+  else if(state==='over'){ elTurn.textContent = lastResult===HUMAN ? '你赢了' : lastResult===AI ? 'AI 获胜' : '平局'; }
+  else if(turn===HUMAN){ elTurn.textContent = '轮到你了'; }
+  else { elTurn.textContent = 'AI 思考中…'; }
+}
+
+/* ============ AI: 落子评估 ============ */
+// 模式分值: 成五 > 活四 > 冲四 > 活三 > 眠三 > 活二
+function patternScore(count, open){
+  if(count>=5) return 1000000;
+  if(count===4) return open===2 ? 100000 : open===1 ? 10000 : 0;
+  if(count===3) return open===2 ? 6000  : open===1 ? 600   : 0;
+  if(count===2) return open===2 ? 300   : open===1 ? 60    : 0;
+  return open===2 ? 8 : 1;
+}
+// 统计以 (x,y) 为假设落点的连续同色棋子数与开放端数
+function lineInfo(x,y,dx,dy,player){
+  let count = 1, open = 0;
+  let nx = x+dx, ny = y+dy;
+  while(inBoard(nx,ny)){
+    if(board[nx][ny]===player){ count++; nx+=dx; ny+=dy; }
+    else { if(board[nx][ny]===0) open++; break; }
+  }
+  nx = x-dx; ny = y-dy;
+  while(inBoard(nx,ny)){
+    if(board[nx][ny]===player){ count++; nx-=dx; ny-=dy; }
+    else { if(board[nx][ny]===0) open++; break; }
+  }
+  return {count, open};
+}
+function evaluatePoint(x,y,player){
+  let s = 0;
+  for(const d of DIRS){ const i = lineInfo(x,y,d[0],d[1],player); s += patternScore(i.count,i.open); }
+  return s;
+}
+function bestMove(){
+  const stones = history.length;
+  const empties = [];
+  for(let x=0;x<GRID;x++) for(let y=0;y<GRID;y++) if(board[x][y]===0) empties.push({x,y});
+  if(!empties.length) return null;
+  if(stones===0){ // AI 开局: 天元附近随机
+    const opts = [];
+    for(let x=5;x<=9;x++) for(let y=5;y<=9;y++) opts.push({x,y});
+    return opts[Math.floor(Math.random()*opts.length)];
+  }
+  let best = -Infinity, cands = [];
+  for(const p of empties){
+    const atk = evaluatePoint(p.x,p.y,AI);          // 进攻: 落这里 AI 能形成什么
+    const def = evaluatePoint(p.x,p.y,HUMAN);       // 防守: 落这里能堵住玩家什么
+    let s = atk + def*0.95;                         // 攻防加权
+    if(stones<6) s += Math.random()*900;            // 开局带随机性, 避免千篇一律
+    else s += Math.random()*40;                     // 中局小扰动, 破解平局
+    if(stones<12) s += Math.max(0, 5-(Math.abs(p.x-7)+Math.abs(p.y-7)))*3;  // 前期中心偏好
+    if(s > best+0.001){ best = s; cands = [p]; }
+    else if(Math.abs(s-best)<=0.001){ cands.push(p); }
+  }
+  return cands[Math.floor(Math.random()*cands.length)];
+}
+
+/* ============ 判定 ============ */
+function checkWin(x,y,player){
+  for(const d of DIRS){
+    const dx = d[0], dy = d[1];
+    let run = [{x,y}];
+    let nx = x+dx, ny = y+dy;
+    while(inBoard(nx,ny) && board[nx][ny]===player){ run.push({x:nx,y:ny}); nx+=dx; ny+=dy; }
+    nx = x-dx; ny = y-dy;
+    while(inBoard(nx,ny) && board[nx][ny]===player){ run.unshift({x:nx,y:ny}); nx-=dx; ny-=dy; }
+    if(run.length>=5){
+      if(run.length>5){ // 只高亮包含最后一手的 5 颗
+        const idx = run.findIndex(m=>m.x===x && m.y===y);
+        const st = Math.max(0, Math.min(idx-4, run.length-5));
+        run = run.slice(st, st+5);
+      }
+      return run;
+    }
+  }
+  return null;
+}
+function afterPlace(x,y,player){
+  const win = checkWin(x,y,player);
+  if(win){ winLine = win; endGame(player); return true; }
+  if(history.length>=GRID*GRID){ endGame(0); return true; }  // 平局
+  return false;
+}
+function maybeThreat(x,y,player){
+  let max = 0;
+  for(const d of DIRS){ const i = lineInfo(x,y,d[0],d[1],player); max = Math.max(max, patternScore(i.count,i.open)); }
+  if(max>=6000) setTimeout(()=>Sound.fx.threat(), 140);      // 活三及以上触发威胁音
+}
+
+/* ============ 流程 ============ */
+function canPlayerPlace(x,y){
+  return state==='playing' && turn===HUMAN && !aiThinking && inBoard(x,y) && board[x][y]===0;
+}
+function playerMove(x,y){
+  if(!canPlayerPlace(x,y)) return;
+  Sound.init(); Sound.resume();
+  board[x][y] = HUMAN;
+  history.push({x,y,player:HUMAN});
+  lastMove = {x,y};
+  Sound.fx.place();
+  if(afterPlace(x,y,HUMAN)){ updateUndoBtn(); updateTurnLabel(); return; }
+  maybeThreat(x,y,HUMAN);
+  turn = AI; updateTurnLabel(); updateUndoBtn();
+  scheduleAI();
+}
+function scheduleAI(){
+  aiThinking = true;
+  updateTurnLabel();
+  const delay = 300 + Math.random()*200;   // 思考延迟 300-500ms
+  aiTimer = setTimeout(()=>{
+    aiTimer = null; aiThinking = false;
+    const mv = bestMove();
+    if(!mv){ endGame(0); return; }
+    board[mv.x][mv.y] = AI;
+    history.push({x:mv.x,y:mv.y,player:AI});
+    lastMove = {x:mv.x,y:mv.y};
+    Sound.fx.place();
+    if(afterPlace(mv.x,mv.y,AI)){ updateUndoBtn(); updateTurnLabel(); return; }
+    maybeThreat(mv.x,mv.y,AI);
+    turn = HUMAN; updateTurnLabel(); updateUndoBtn();
+  }, delay);
+}
+function endGame(winner){
+  state = 'over';
+  lastResult = winner;
+  Sound.stopMusic();
+  if(winner===HUMAN){ stats.w++; Sound.fx.win(); }
+  else if(winner===AI){ stats.l++; Sound.fx.lose(); }
+  else { stats.d++; Sound.fx.draw(); }
+  saveStats(); updateStats();
+  const big = winner===HUMAN ? '🎉 你赢了!' : winner===AI ? '🤖 AI 获胜' : '🤝 平局';
+  const who = winner===HUMAN ? '你执黑五子连珠!' : winner===AI ? 'AI 白棋五子连珠' : '棋盘已满, 难分胜负';
+  overlay.innerHTML =
+    '<div class="big">'+big+'</div>' +
+    '<div class="sub">'+who+'<br>胜 <b>'+stats.w+'</b> · 负 <b>'+stats.l+'</b> · 平 <b>'+stats.d+'</b><br>按 <span class="k">Enter</span> 或 <span class="k">R</span> 再来一局</div>' +
+    '<div class="row">' +
+    '<button class="btn" id="againBtn">再 来 一 局</button>' +
+    '<button class="btn ghost" id="menuBtn">返 回 菜 单</button>' +
+    '</div>';
+  overlay.classList.remove('hidden');
+  document.getElementById('againBtn').addEventListener('click', ()=>startGame(currentFirst));
+  document.getElementById('menuBtn').addEventListener('click', showMenu);
+}
+function undo(){
+  if(state==='menu') return;
+  const wasThinking = aiTimer!==null;      // AI 还没落子, 只撤玩家 1 手
+  if(aiTimer){ clearTimeout(aiTimer); aiTimer=null; }
+  aiThinking = false;
+  if(state==='over'){                      // 终局悔棋: 退回对局并回滚统计
+    if(lastResult===HUMAN) stats.w = Math.max(0,stats.w-1);
+    else if(lastResult===AI) stats.l = Math.max(0,stats.l-1);
+    else stats.d = Math.max(0,stats.d-1);
+    lastResult = null;
+    saveStats(); updateStats();
+    state = 'playing';
+    winLine = null;
+    hideOverlay();
+    Sound.resume(); Sound.startMusic();
+  }
+  const n = wasThinking ? 1 : Math.min(2, history.length);   // 悔 1 步 = 撤 AI + 玩家各一步
+  for(let i=0;i<n;i++){ const m = history.pop(); if(m) board[m.x][m.y] = 0; }
+  lastMove = history.length ? history[history.length-1] : null;
+  turn = (history.length%2===0) ? firstPlayerNum() : other(firstPlayerNum());
+  hover = null;
+  updateTurnLabel(); updateUndoBtn();
+  if(state==='playing' && turn===AI) scheduleAI();
+}
+function startGame(first){
+  if(first) currentFirst = first;
+  Sound.init(); Sound.resume();
+  board = Array.from({length:GRID}, ()=>new Array(GRID).fill(0));
+  history = []; lastMove = null; winLine = null; lastResult = null;
+  hover = null; aiThinking = false;
+  if(aiTimer){ clearTimeout(aiTimer); aiTimer=null; }
+  state = 'playing';
+  turn = firstPlayerNum();
+  cursorX = 7; cursorY = 7;
+  hideOverlay();
+  Sound.startMusic();
+  updateTurnLabel(); updateUndoBtn();
+  if(turn===AI) scheduleAI();
+}
+function showMenu(){
+  state = 'menu';
+  Sound.stopMusic();
+  overlay.innerHTML =
+    '<div class="big">⚫⚪ 五子棋</div>' +
+    '<div class="sub">15×15 棋盘 · 你执 <b>黑棋</b>, 五子连珠即胜<br>' +
+    '点击 / 触屏 / <span class="k">↑↓←→</span>+<span class="k">Enter</span> 落子<br>' +
+    '<span class="k">U</span> 悔棋 · <span class="k">R</span> 重开 · <span class="k">M</span> 音效 · <span class="k">N</span> 音乐</div>' +
+    '<div class="row">' +
+    '<button class="btn" id="btnPFirst">⚫ 玩家先手</button>' +
+    '<button class="btn ghost" id="btnAFirst">⚪ AI 先手</button>' +
+    '</div>';
+  overlay.classList.remove('hidden');
+  document.getElementById('btnPFirst').addEventListener('click', ()=>startGame('player'));
+  document.getElementById('btnAFirst').addEventListener('click', ()=>startGame('ai'));
+}
+function hideOverlay(){ overlay.classList.add('hidden'); }
+
+/* ============ 绘制 ============ */
+// 木纹背景(预生成线条, 避免每帧抖动)
+const grain = [];
+(function buildGrain(){
+  for(let i=0;i<150;i++){
+    const y = 12+Math.random()*(S-24);
+    const x1 = -8+Math.random()*16;
+    const len = 70+Math.random()*260;
+    const x2 = Math.min(S+8, x1+len);
+    grain.push({x1:x1, y1:y, cx:(x1+x2)/2+(Math.random()-0.5)*40, cy:y+(Math.random()-0.5)*12, x2:x2, y2:y+(Math.random()-0.5)*5});
+  }
+})();
+function drawWood(){
+  const g = ctx.createLinearGradient(0,0,S,S);
+  g.addColorStop(0,'#e7bc7f'); g.addColorStop(0.5,'#d9a35f'); g.addColorStop(1,'#c0853f');
+  ctx.fillStyle = g; ctx.fillRect(0,0,S,S);
+  const v = ctx.createRadialGradient(S/2,S/2,S*0.2, S/2,S/2,S*0.75);
+  v.addColorStop(0,'rgba(0,0,0,0)'); v.addColorStop(1,'rgba(60,30,0,0.28)');
+  ctx.fillStyle = v; ctx.fillRect(0,0,S,S);
+  ctx.strokeStyle = 'rgba(120,70,20,0.18)'; ctx.lineWidth = 1;
+  for(const ln of grain){
+    ctx.beginPath(); ctx.moveTo(ln.x1,ln.y1);
+    ctx.quadraticCurveTo(ln.cx,ln.cy,ln.x2,ln.y2); ctx.stroke();
+  }
+  ctx.strokeStyle = 'rgba(70,40,10,0.7)'; ctx.lineWidth = 3;
+  rrect(ctx, 3,3,S-6,S-6, 14); ctx.stroke();
+}
+function drawGrid(){
+  ctx.strokeStyle = 'rgba(70,42,12,0.6)'; ctx.lineWidth = 1;
+  ctx.beginPath();
+  for(let i=0;i<GRID;i++){
+    const p = MARGIN + i*CELL;
+    ctx.moveTo(MARGIN,p); ctx.lineTo(S-MARGIN,p);
+    ctx.moveTo(p,MARGIN); ctx.lineTo(p,S-MARGIN);
+  }
+  ctx.stroke();
+  ctx.fillStyle = 'rgba(60,35,10,0.8)';      // 星位
+  for(const s of [[3,3],[3,11],[11,3],[11,11],[7,7]]){
+    ctx.beginPath(); ctx.arc(MARGIN+s[0]*CELL, MARGIN+s[1]*CELL, 3.2, 0, Math.PI*2); ctx.fill();
+  }
+}
+function drawCoords(){
+  ctx.fillStyle = 'rgba(90,55,18,0.85)';
+  ctx.font = '11px "Segoe UI","PingFang SC","Microsoft YaHei",sans-serif';
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  for(let i=0;i<GRID;i++){
+    const p = MARGIN + i*CELL;
+    ctx.fillText(i+1, p, 11);        // 上方坐标
+    ctx.fillText(i+1, 11, p);        // 左侧坐标
+  }
+}
+function drawStone(x,y,player,alpha){
+  const px = MARGIN + x*CELL, py = MARGIN + y*CELL, r = CELL*0.44;
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.fillStyle = 'rgba(0,0,0,0.28)';          // 投影
+  ctx.beginPath(); ctx.ellipse(px+1.5, py+2.5, r*0.95, r*0.95, 0, 0, Math.PI*2); ctx.fill();
+  if(player===1){                               // 黑子: 渐变圆 + 高光
+    const g = ctx.createRadialGradient(px-r*0.35, py-r*0.35, r*0.15, px, py, r);
+    g.addColorStop(0,'#8a8a8a'); g.addColorStop(0.35,'#3c3c3c'); g.addColorStop(1,'#0a0a0a');
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(px,py,r,0,Math.PI*2); ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,0.35)';
+    ctx.beginPath(); ctx.ellipse(px-r*0.32, py-r*0.38, r*0.28, r*0.18, -0.6, 0, Math.PI*2); ctx.fill();
+  } else {                                      // 白子: 渐变圆 + 描边 + 高光
+    const g = ctx.createRadialGradient(px-r*0.35, py-r*0.35, r*0.15, px, py, r);
+    g.addColorStop(0,'#ffffff'); g.addColorStop(0.8,'#e8e8e8'); g.addColorStop(1,'#b8b8b8');
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(px,py,r,0,Math.PI*2); ctx.fill();
+    ctx.strokeStyle = 'rgba(80,80,80,0.7)'; ctx.lineWidth = 1; ctx.stroke();
+    ctx.fillStyle = 'rgba(255,255,255,0.9)';
+    ctx.beginPath(); ctx.ellipse(px-r*0.3, py-r*0.35, r*0.3, r*0.2, -0.6, 0, Math.PI*2); ctx.fill();
+  }
+  ctx.restore();
+}
+function drawLastDot(){
+  const px = MARGIN + lastMove.x*CELL, py = MARGIN + lastMove.y*CELL;
+  ctx.fillStyle = 'rgba(255,120,120,0.35)';
+  ctx.beginPath(); ctx.arc(px,py,6,0,Math.PI*2); ctx.fill();
+  ctx.fillStyle = 'rgba(255,59,59,0.95)';
+  ctx.beginPath(); ctx.arc(px,py,3.6,0,Math.PI*2); ctx.fill();
+}
+function drawCursor(){
+  const px = MARGIN + cursorX*CELL, py = MARGIN + cursorY*CELL;
+  ctx.strokeStyle = 'rgba(255,255,255,0.75)'; ctx.lineWidth = 1.6;
+  ctx.setLineDash([4,3]);
+  ctx.beginPath(); ctx.arc(px,py,CELL*0.44+3,0,Math.PI*2); ctx.stroke();
+  ctx.setLineDash([]);
+}
+function draw(){
+  ctx.clearRect(0,0,S,S);
+  drawWood();
+  drawGrid();
+  drawCoords();
+  if(hover && canPlayerPlace(hover.x,hover.y)) drawStone(hover.x,hover.y,HUMAN,0.45);   // 悬停预览
+  for(let x=0;x<GRID;x++) for(let y=0;y<GRID;y++) if(board[x][y]) drawStone(x,y,board[x][y],1);
+  if(winLine){                                 // 胜利高亮: 脉冲光环
+    winPulse += 0.06;
+    const a = 0.55 + Math.sin(winPulse)*0.4;
+    for(const m of winLine){
+      const px = MARGIN+m.x*CELL, py = MARGIN+m.y*CELL;
+      const gl = ctx.createRadialGradient(px,py,2, px,py,CELL*1.15);
+      gl.addColorStop(0,'rgba(255,215,80,'+(0.45*a).toFixed(3)+')');
+      gl.addColorStop(1,'rgba(255,215,80,0)');
+      ctx.fillStyle = gl;
+      ctx.beginPath(); ctx.arc(px,py,CELL*1.15,0,Math.PI*2); ctx.fill();
+      ctx.strokeStyle = 'rgba(255,220,90,'+(0.45+0.4*a).toFixed(3)+')';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath(); ctx.arc(px,py,CELL*0.44+2.5,0,Math.PI*2); ctx.stroke();
+    }
+  }
+  if(lastMove) drawLastDot();                  // 最后一手小红点
+  if(state==='playing' && turn===HUMAN && !aiThinking) drawCursor();
+}
+
+/* ============ 主循环 ============ */
+function loop(ts){
+  requestAnimationFrame(loop);
+  draw();
+}
+
+/* ============ 鼠标 / 触屏 ============ */
+function cellFromEvent(e){
+  const r = canvas.getBoundingClientRect();
+  const px = (e.clientX - r.left) * (S / r.width);
+  const py = (e.clientY - r.top) * (S / r.height);
+  const x = Math.round((px - MARGIN) / CELL);
+  const y = Math.round((py - MARGIN) / CELL);
+  if(!inBoard(x,y)) return null;
+  return {x,y};
+}
+canvas.addEventListener('pointermove', e=>{
+  const c = cellFromEvent(e);
+  hover = (c && board[c.x][c.y]===0) ? c : null;
+  canvas.style.cursor = (hover && canPlayerPlace(hover.x,hover.y)) ? 'pointer' : 'default';
+});
+canvas.addEventListener('pointerleave', ()=>{ hover = null; canvas.style.cursor = 'default'; });
+canvas.addEventListener('pointerdown', e=>{
+  e.preventDefault();
+  Sound.init(); Sound.resume();
+  const c = cellFromEvent(e);
+  if(!c) return;
+  cursorX = c.x; cursorY = c.y;
+  if(canPlayerPlace(c.x,c.y)) playerMove(c.x,c.y);
+});
+
+/* ============ 键盘 ============ */
+window.addEventListener('keydown', e=>{
+  if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown',' '].includes(e.key)) e.preventDefault();
+  Sound.init(); Sound.resume();
+  const k = e.key;
+  if(k==='m'||k==='M'){ toggleSfx(); return; }
+  if(k==='n'||k==='N'){ toggleMusic(); return; }
+  if(k==='u'||k==='U'){ undo(); return; }
+  if(k==='r'||k==='R'){ if(state!=='menu') startGame(currentFirst); return; }
+  if(k==='Enter' && !e.repeat){
+    if(state==='menu'){ startGame('player'); return; }
+    if(state==='over'){ startGame(currentFirst); return; }
+    if(state==='playing' && turn===HUMAN && !aiThinking && board[cursorX][cursorY]===0){ playerMove(cursorX,cursorY); return; }
+    return;
+  }
+  if(state==='playing' && !aiThinking){
+    switch(k){
+      case 'ArrowLeft': case 'a': case 'A': cursorX = Math.max(0,cursorX-1); break;
+      case 'ArrowRight': case 'd': case 'D': cursorX = Math.min(GRID-1,cursorX+1); break;
+      case 'ArrowUp': case 'w': case 'W': cursorY = Math.max(0,cursorY-1); break;
+      case 'ArrowDown': case 's': case 'S': cursorY = Math.min(GRID-1,cursorY+1); break;
+      case ' ': if(board[cursorX][cursorY]===0) playerMove(cursorX,cursorY); break;
+    }
+  }
+});
+
+/* ============ 音效开关 ============ */
+function toggleSfx(){
+  Sound.sfxOn = !Sound.sfxOn;
+  btnSfx.textContent = Sound.sfxOn ? '🔊 音效' : '🔇 静音';
+  btnSfx.classList.toggle('off', !Sound.sfxOn);
+  if(Sound.sfxOn && Sound.ctx) Sound.fx.place();
+}
+function toggleMusic(){
+  Sound.musicOn = !Sound.musicOn;
+  btnMusic.textContent = Sound.musicOn ? '🎵 音乐' : '🎵 已关';
+  btnMusic.classList.toggle('off', !Sound.musicOn);
+  if(Sound.musicOn) Sound.startMusic(); else Sound.stopMusic();
+}
+btnSfx.addEventListener('click', toggleSfx);
+btnMusic.addEventListener('click', toggleMusic);
+btnUndo.addEventListener('click', undo);
+
+/* ============ 启动 ============ */
+showMenu();
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>

@@ -1,0 +1,938 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="description" content="飞机大战 - 竖版射击小游戏">
+<title>飞机大战</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>✈</text></svg>">
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html,body { height:100%; }
+  body {
+    font-family:"Segoe UI","PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+    background: radial-gradient(1100px 700px at 50% -10%, #123a63 0%, #0a2240 45%, #050e20 100%);
+    color:#dceeff; min-height:100vh; display:flex; align-items:center; justify-content:center; overflow:hidden;
+  }
+  #app { display:flex; flex-direction:column; align-items:center; gap:12px; padding:14px; }
+  header { display:flex; align-items:center; gap:12px; flex-wrap:wrap; justify-content:center; }
+  h1 {
+    font-size:28px; letter-spacing:4px; font-weight:800;
+    background:linear-gradient(90deg,#4dd0e1,#64b5f6,#a5d6ff,#69f0ae);
+    -webkit-background-clip:text; background-clip:text; color:transparent;
+  }
+  header button {
+    background:rgba(255,255,255,.08); border:1px solid rgba(255,255,255,.15);
+    color:#d9f2ff; border-radius:8px; padding:4px 10px; font-size:13px; cursor:pointer; transition:.15s;
+  }
+  header button:hover { background:rgba(255,255,255,.18); }
+  header button.off { opacity:.45; }
+  #hud { display:flex; gap:10px; width:min(92vw,420px); }
+  .box {
+    flex:1; background:rgba(255,255,255,.06); border:1px solid rgba(255,255,255,.12);
+    border-radius:12px; padding:8px 10px; text-align:center;
+  }
+  .box .lbl { font-size:11px; letter-spacing:2px; color:#9fd8ff; }
+  .box .val { font-size:22px; font-weight:800; font-variant-numeric:tabular-nums; transition:transform .15s; display:inline-block; line-height:1.1; }
+  .box .val.pop { transform:scale(1.25); }
+  #boardWrap { position:relative; }
+  canvas#board {
+    display:block; width:min(92vw,420px); height:auto; aspect-ratio:4/6; border-radius:16px;
+    background:#050d1e; box-shadow:0 0 0 1px rgba(255,255,255,.12), 0 18px 50px rgba(0,0,0,.55);
+    touch-action:none;
+  }
+  #overlay {
+    position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center;
+    gap:12px; background:rgba(4,12,26,.78); backdrop-filter:blur(5px); border-radius:16px;
+    text-align:center; padding:18px; z-index:5;
+  }
+  #overlay.hidden { display:none; }
+  #overlay .big { font-size:32px; font-weight:800; letter-spacing:3px; }
+  #overlay .sub { font-size:13px; color:#bfe3ff; line-height:2; }
+  #overlay .sub .k { display:inline-block; background:rgba(255,255,255,.14); border-radius:5px; padding:0 7px; font-size:12px; margin:0 2px; }
+  #overlay .row { display:flex; gap:10px; }
+  #overlay .btn {
+    background:linear-gradient(135deg,#4dd0e1,#00b0ff); border:none; color:#04222e; font-size:16px; font-weight:800;
+    padding:10px 28px; border-radius:999px; cursor:pointer; box-shadow:0 8px 24px rgba(77,208,225,.35);
+    transition:.15s; letter-spacing:1px;
+  }
+  #overlay .btn.ghost { background:rgba(255,255,255,.1); color:#fff; box-shadow:none; border:1px solid rgba(255,255,255,.25); }
+  #overlay .btn:hover { transform:translateY(-2px); }
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <h1>✈ 飞机大战</h1>
+    <button id="btnSfx" title="音效开关 (M)">🔊 音效</button>
+    <button id="btnMusic" title="音乐开关 (N)">🎵 音乐</button>
+  </header>
+  <div id="hud">
+    <div class="box"><div class="lbl">得分</div><div class="val" id="score">0</div></div>
+    <div class="box"><div class="lbl">最高分</div><div class="val" id="best">0</div></div>
+    <div class="box"><div class="lbl">生命</div><div class="val" id="lives"></div></div>
+    <div class="box"><div class="lbl">关卡</div><div class="val" id="lvl">1</div></div>
+  </div>
+  <div id="boardWrap">
+    <canvas id="board" width="400" height="600"></canvas>
+    <div id="overlay"></div>
+  </div>
+</div>
+
+<script>
+'use strict';
+/* ============ 常量 ============ */
+const W = 400, H = 600;
+const PLAYER_SPD = 340;
+const BULLET_SPD = 560;
+const FIRE_CD = 0.14;
+const LEVEL_STEP = 500;          // 每 500 分升级
+const WIN_SCORE = 5000;          // 通关分数
+const SCORES = [10, 20, 30];     // 普通机/之字机/小飞机
+
+/* ============ 音效引擎 ============ */
+const Sound = {
+  ctx:null, master:null, musicGain:null,
+  sfxOn:true, musicOn:true, timer:null, step:0, nextTime:0,
+  STEP: 60/128/2,
+  BASS:[45,null,45,48, 45,null,52,null,
+        45,null,45,48, 55,null,52,null,
+        53,null,53,52, 48,null,45,null,
+        43,null,43,48, 43,null,50,null],
+  LEAD:[72,null,null,null, 76,null,null,79, 81,null,79,null, 76,null,72,null,
+        72,null,null,null, 76,null,null,79, 84,null,81,null, 79,null,76,null],
+  init(){
+    if(this.ctx) return;
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if(!AC) return;
+    this.ctx = new AC();
+    this.master = this.ctx.createGain();
+    this.master.gain.value = 0.5;
+    this.master.connect(this.ctx.destination);
+    this.musicGain = this.ctx.createGain();
+    this.musicGain.gain.value = 0.13;
+    this.musicGain.connect(this.master);
+  },
+  resume(){ if(this.ctx && this.ctx.state==='suspended') this.ctx.resume(); },
+  tone(f,dur,type,vol,slide,when){
+    if(!this.ctx || !this.sfxOn) return;
+    const t = when!==undefined ? when : this.ctx.currentTime;
+    const o = this.ctx.createOscillator(), g = this.ctx.createGain();
+    o.type = type;
+    o.frequency.setValueAtTime(Math.max(1,f), t);
+    if(slide) o.frequency.exponentialRampToValueAtTime(Math.max(1,f+slide), t+dur);
+    g.gain.setValueAtTime(0.0001,t);
+    g.gain.exponentialRampToValueAtTime(vol, t+0.012);
+    g.gain.exponentialRampToValueAtTime(0.0001, t+dur);
+    o.connect(g); g.connect(this.master);
+    o.start(t); o.stop(t+dur+0.05);
+  },
+  noise(dur,vol,cutoff,when){
+    if(!this.ctx || !this.sfxOn) return;
+    const t = when!==undefined ? when : this.ctx.currentTime;
+    const len = Math.max(1, Math.floor(this.ctx.sampleRate*dur));
+    const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+    const d = buf.getChannelData(0);
+    for(let i=0;i<len;i++) d[i] = Math.random()*2-1;
+    const src = this.ctx.createBufferSource();
+    src.buffer = buf;
+    const f = this.ctx.createBiquadFilter();
+    f.type = 'lowpass'; f.frequency.value = cutoff||1200;
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(vol, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t+dur);
+    src.connect(f); f.connect(g); g.connect(this.master);
+    src.start(t); src.stop(t+dur+0.05);
+  },
+  note(f,dur,type,vol,when){
+    if(!this.ctx || !this.musicOn) return;
+    const o = this.ctx.createOscillator(), g = this.ctx.createGain();
+    o.type = type; o.frequency.value = f;
+    g.gain.setValueAtTime(0.0001, when);
+    g.gain.exponentialRampToValueAtTime(vol, when+0.02);
+    g.gain.exponentialRampToValueAtTime(0.0001, when+dur);
+    o.connect(g); g.connect(this.musicGain);
+    o.start(when); o.stop(when+dur+0.05);
+  },
+  midi(m){ return 440*Math.pow(2,(m-69)/12); },
+  fx:{
+    shoot(){ Sound.tone(880,0.05,'square',0.045,-320); },
+    shoot2(){
+      const t = Sound.ctx?Sound.ctx.currentTime:0;
+      Sound.tone(940,0.05,'square',0.04,-300,t);
+      Sound.tone(1240,0.06,'square',0.035,-360,t+0.03);
+    },
+    explode(){ Sound.noise(0.32,0.30,950); Sound.tone(170,0.22,'sawtooth',0.14,-90); },
+    hurt(){ Sound.tone(320,0.28,'sawtooth',0.2,-150); Sound.noise(0.25,0.2,700); },
+    shield(){
+      const t = Sound.ctx?Sound.ctx.currentTime:0;
+      Sound.tone(520,0.14,'triangle',0.16,-240,t);
+      Sound.tone(780,0.16,'triangle',0.12,-300,t+0.08);
+    },
+    power(){ [660,880,1320].forEach((f,i)=>Sound.tone(f,0.1,'triangle',0.15,0,(Sound.ctx?Sound.ctx.currentTime:0)+i*0.07)); },
+    bomb(){ Sound.noise(0.55,0.42,600); Sound.tone(90,0.5,'sine',0.26,-40); },
+    eshoot(){ Sound.tone(620,0.05,'square',0.025,-120); },
+    level(){ [523,659,784,1047].forEach((f,i)=>Sound.tone(f,0.1,'square',0.12,0,(Sound.ctx?Sound.ctx.currentTime:0)+i*0.08)); },
+    over(){ [392,330,262,196,131].forEach((f,i)=>Sound.tone(f,0.26,'sawtooth',0.13,-20,(Sound.ctx?Sound.ctx.currentTime:0)+i*0.18)); },
+    win(){ [523,659,784,1047,1319].forEach((f,i)=>Sound.tone(f,0.18,'triangle',0.15,0,(Sound.ctx?Sound.ctx.currentTime:0)+i*0.1)); }
+  },
+  startMusic(){
+    if(!this.ctx || !this.musicOn || this.timer) return;
+    this.nextTime = this.ctx.currentTime + 0.05;
+    this.step = 0;
+    this.timer = setInterval(()=>this.musicTick(), 80);
+  },
+  stopMusic(){ if(this.timer){ clearInterval(this.timer); this.timer=null; } },
+  musicTick(){
+    if(!this.musicOn){ this.stopMusic(); return; }
+    while(this.nextTime < this.ctx.currentTime + 0.35){
+      const i = this.step % 32;
+      const b = this.BASS[i]; if(b) this.note(this.midi(b), 0.25, 'sine', 0.09, this.nextTime);
+      const l = this.LEAD[i]; if(l) this.note(this.midi(l), 0.22, 'triangle', 0.045, this.nextTime);
+      this.nextTime += this.STEP;
+      this.step++;
+    }
+  }
+};
+
+/* ============ DOM ============ */
+const canvas = document.getElementById('board');
+const ctx = canvas.getContext('2d');
+const overlay = document.getElementById('overlay');
+const elScore = document.getElementById('score');
+const elBest = document.getElementById('best');
+const elLives = document.getElementById('lives');
+const elLvl = document.getElementById('lvl');
+const btnSfx = document.getElementById('btnSfx');
+const btnMusic = document.getElementById('btnMusic');
+const dpr = Math.min(window.devicePixelRatio||1, 2);
+canvas.width = W*dpr; canvas.height = H*dpr;
+ctx.scale(dpr, dpr);
+
+/* ============ 状态 ============ */
+let player = null;
+let bullets = [], ebs = [], enemies = [], items = [], parts = [], texts = [], rings = [];
+let stars1 = [], stars2 = [];
+let score = 0, best = parseInt(localStorage.getItem('shooter_best')||'0',10)||0, level = 1;
+let state = 'menu';              // menu | playing | paused | over
+let keys = {l:false,r:false,u:false,d:false};
+let spaceHeld = false, touchActive = false, touchPos = null;
+let spawnT = 1.0, elapsed = 0, shake = 0, flash = 0;
+let lastTs = 0;
+elBest.textContent = best;
+
+/* ============ 工具 ============ */
+function clamp(v,a,b){ return v<a?a:(v>b?b:v); }
+function hexA(h,a){
+  const r = parseInt(h.slice(1,3),16), g = parseInt(h.slice(3,5),16), b = parseInt(h.slice(5,7),16);
+  return 'rgba('+r+','+g+','+b+','+a+')';
+}
+function hit(a,aw,ah,b,bw,bh){
+  return Math.abs(a.x-b.x) < (aw+bw)/2 && Math.abs(a.y-b.y) < (ah+bh)/2;
+}
+function popEl(el){
+  el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop');
+}
+
+/* ============ 星空背景 ============ */
+function initStars(){
+  for(let i=0;i<70;i++) stars1.push({x:Math.random()*W, y:Math.random()*H, s:26, r:0.8+Math.random()*1.1, a:0.25+Math.random()*0.45});
+  for(let i=0;i<32;i++) stars2.push({x:Math.random()*W, y:Math.random()*H, s:60, r:1.3+Math.random()*1.4, a:0.45+Math.random()*0.55});
+}
+function scrollStars(dt){
+  for(const s of stars1){ s.y += s.s*dt; if(s.y>H+2){ s.y=-2; s.x=Math.random()*W; } }
+  for(const s of stars2){ s.y += s.s*dt; if(s.y>H+2){ s.y=-2; s.x=Math.random()*W; } }
+}
+function drawStars(){
+  for(const s of stars1){ ctx.globalAlpha = s.a; ctx.fillStyle = '#8fc7f5'; ctx.beginPath(); ctx.arc(s.x,s.y,s.r,0,Math.PI*2); ctx.fill(); }
+  for(const s of stars2){ ctx.globalAlpha = s.a; ctx.fillStyle = '#e8f8ff'; ctx.beginPath(); ctx.arc(s.x,s.y,s.r,0,Math.PI*2); ctx.fill(); }
+  ctx.globalAlpha = 1;
+}
+
+/* ============ 玩家 ============ */
+function resetPlayer(){
+  player = {x:W/2, y:H-80, w:34, h:40, lives:3, shield:false, dbl:0, inv:0, fireCd:0, flame:0};
+}
+function updateLives(){
+  let s = '';
+  for(let i=0;i<3;i++){
+    const on = i < player.lives;
+    s += on
+      ? '<svg viewBox="0 0 24 24" width="18" height="18"><path d="M12 21s-7.5-4.6-9.9-9.1C.4 8.7 2 5 5.5 5c2 0 3.4 1 4.5 2.5C11.1 6 12.5 5 14.5 5 18 5 19.6 8.7 18 11.9 15.5 16.4 12 21 12 21z" fill="#ff5252"/></svg>'
+      : '<svg viewBox="0 0 24 24" width="18" height="18"><path d="M12 21s-7.5-4.6-9.9-9.1C.4 8.7 2 5 5.5 5c2 0 3.4 1 4.5 2.5C11.1 6 12.5 5 14.5 5 18 5 19.6 8.7 18 11.9 15.5 16.4 12 21 12 21z" fill="rgba(255,255,255,.12)" stroke="rgba(255,255,255,.4)"/></svg>';
+  }
+  elLives.innerHTML = s;
+}
+function updatePlayer(dt){
+  const p = player;
+  let vx = 0, vy = 0;
+  if(keys.l) vx -= 1; if(keys.r) vx += 1;
+  if(keys.u) vy -= 1; if(keys.d) vy += 1;
+  if(touchPos){
+    const dx = touchPos.x - p.x, dy = touchPos.y - p.y;
+    const d = Math.hypot(dx,dy);
+    if(d > 2){
+      const sp = Math.min(PLAYER_SPD*dt, d);
+      p.x += dx/d*sp; p.y += dy/d*sp;
+    }
+  } else if(vx || vy){
+    const d = Math.hypot(vx,vy);
+    p.x += vx/d*PLAYER_SPD*dt;
+    p.y += vy/d*PLAYER_SPD*dt;
+  }
+  p.x = clamp(p.x, 20, W-20);
+  p.y = clamp(p.y, H*0.35, H-30);
+  p.inv = Math.max(0, p.inv-dt);
+  p.dbl = Math.max(0, p.dbl-dt);
+  p.fireCd -= dt;
+  if(p.fireCd <= 0 && wantsFire()){
+    p.fireCd = FIRE_CD;
+    fireBullets(p);
+  }
+  p.flame = Math.sin(elapsed*40)*0.5 + 0.5;
+}
+function wantsFire(){ return state==='playing' && (spaceHeld || touchActive); }
+function fireBullets(p){
+  const bx = p.x, by = p.y - 24;
+  if(p.dbl > 0){
+    bullets.push({x:bx-9, y:by, vx:0, vy:-BULLET_SPD, r:3});
+    bullets.push({x:bx+9, y:by, vx:0, vy:-BULLET_SPD, r:3});
+    Sound.fx.shoot2();
+  } else {
+    bullets.push({x:bx, y:by, vx:0, vy:-BULLET_SPD, r:3.4});
+    Sound.fx.shoot();
+  }
+}
+function hurtPlayer(){
+  const p = player;
+  if(p.inv > 0) return;
+  if(p.shield){
+    p.shield = false;
+    p.inv = 1.2;
+    Sound.fx.shield();
+    rings.push({x:p.x, y:p.y, r:8, vr:320, life:0.4, max:0.4});
+    texts.push({x:p.x, y:p.y-40, text:'护盾破碎!', life:0.9, max:0.9, size:15, color:'#4dd0e1'});
+    return;
+  }
+  p.lives--;
+  p.inv = 1.8;
+  updateLives();
+  shake = 1;
+  explode(p.x, p.y, 18, ['#4dd0e1','#64b5f6','#fff','#ff5252'], 280);
+  Sound.fx.hurt();
+  if(p.lives <= 0) gameOver();
+}
+
+/* ============ 敌机 ============ */
+function spawnWave(){
+  const n = Math.min(1 + Math.floor(level/2) + (Math.random()<0.5?1:0), 5);
+  for(let i=0;i<n;i++) spawnEnemy();
+}
+function spawnEnemy(){
+  const r = Math.random();
+  const type = r<0.5 ? 0 : (r<0.78 ? 1 : 2);
+  const x = 34 + Math.random()*(W-68);
+  const spd = 95 * (1 + (level-1)*0.13) * (0.85+Math.random()*0.3);
+  const e = {type:type, x:x, y:-40, baseX:x, spd:spd, t:0, fire:1.5+Math.random()*2, w:0, h:0};
+  if(type===0){ e.w=42; e.h=34; }
+  else if(type===1){ e.w=36; e.h=30; }
+  else { e.w=24; e.h=20; }
+  enemies.push(e);
+}
+function updateEnemies(dt){
+  for(const e of enemies){
+    e.t += dt;
+    if(e.type===0){ e.y += e.spd*dt; e.x = e.baseX + Math.sin(e.t*2)*18; }
+    else if(e.type===1){ e.y += e.spd*0.85*dt; e.x = e.baseX + Math.sin(e.t*3.2)*42; }
+    else { e.y += e.spd*2.0*dt; e.x = clamp(e.baseX + Math.sin(e.t*4)*26, e.w/2+4, W-e.w/2-4); }
+    if(e.type!==2 && e.y > 40 && e.y < H*0.6){
+      e.fire -= dt;
+      if(e.fire <= 0){
+        e.fire = (e.type===0 ? 2.2 : 3.2) * (0.8+Math.random()*0.5);
+        shootEnemy(e);
+      }
+    }
+  }
+  enemies = enemies.filter(e => e.y < H+50);
+}
+function shootEnemy(e){
+  const dx = player.x - e.x, dy = player.y - e.y;
+  const d = Math.hypot(dx,dy) || 1;
+  const spd = 210;
+  ebs.push({x:e.x, y:e.y+e.h/2, vx:dx/d*spd, vy:dy/d*spd, r:4});
+  Sound.fx.eshoot();
+}
+function killEnemy(e, idx){
+  enemies.splice(idx,1);
+  addScore(SCORES[e.type]);
+  texts.push({x:e.x, y:e.y-14, text:'+'+SCORES[e.type], life:0.8, max:0.8, size:15, color:'#fff'});
+  explode(e.x, e.y, 14, ['#69f0ae','#4dd0e1','#ffd740','#ff5252'], 240);
+  Sound.fx.explode();
+  if(Math.random() < 0.22) spawnItem(e.x, e.y);
+}
+
+/* ============ 子弹 ============ */
+function updateBullets(dt){
+  for(let i=bullets.length-1;i>=0;i--){
+    const b = bullets[i];
+    b.x += b.vx*dt; b.y += b.vy*dt;
+    if(b.y<-20 || b.x<-20 || b.x>W+20){ bullets.splice(i,1); continue; }
+    let dead = false;
+    for(let j=enemies.length-1;j>=0;j--){
+      if(hit(b, b.r*2, b.r*2, enemies[j], enemies[j].w, enemies[j].h)){
+        killEnemy(enemies[j], j);
+        dead = true;
+        break;
+      }
+    }
+    if(dead) bullets.splice(i,1);
+  }
+  for(let i=ebs.length-1;i>=0;i--){
+    const b = ebs[i];
+    b.x += b.vx*dt; b.y += b.vy*dt;
+    if(b.y<-20 || b.x<-20 || b.x>W+20){ ebs.splice(i,1); continue; }
+    if(hit(b, b.r*2, b.r*2, player, player.w, player.h)){
+      ebs.splice(i,1);
+      hurtPlayer();
+    }
+  }
+}
+
+/* ============ 道具 ============ */
+function spawnItem(x, y){
+  const t = Math.random();
+  const type = t<0.4 ? 0 : (t<0.7 ? 1 : 2);   // 0双发 1护盾 2炸弹
+  items.push({x:x, y:y, vy:95, type:type, t:Math.random()*10});
+}
+function updateItems(dt){
+  for(let i=items.length-1;i>=0;i--){
+    const it = items[i];
+    it.y += it.vy*dt; it.t += dt;
+    if(it.y > H+20){ items.splice(i,1); continue; }
+    if(hit(it, 22, 22, player, player.w, player.h)){
+      items.splice(i,1);
+      applyItem(it.type);
+    }
+  }
+}
+function applyItem(t){
+  const p = player;
+  if(t===0){
+    p.dbl = 8;
+    texts.push({x:p.x, y:p.y-44, text:'双发火力!', life:1, max:1, size:16, color:'#ff8a65'});
+  } else if(t===1){
+    p.shield = true;
+    texts.push({x:p.x, y:p.y-44, text:'获得护盾!', life:1, max:1, size:16, color:'#4dd0e1'});
+  } else {
+    doBomb();
+    texts.push({x:p.x, y:p.y-44, text:'全屏炸弹!', life:1, max:1, size:16, color:'#ffd740'});
+  }
+  Sound.fx.power();
+  flash = Math.max(flash, 0.25);
+}
+function doBomb(){
+  for(let j=enemies.length-1;j>=0;j--){
+    const e = enemies[j];
+    enemies.splice(j,1);
+    addScore(SCORES[e.type]);
+    explode(e.x, e.y, 12, ['#ffd740','#ffab40','#ff5252','#fff'], 300);
+  }
+  ebs.length = 0;
+  rings.push({x:player.x, y:player.y, r:10, vr:900, life:0.6, max:0.6});
+  Sound.fx.bomb();
+  shake = Math.max(shake, 1);
+}
+
+/* ============ 得分 / 升级 / 流程 ============ */
+function addScore(n){
+  score += n;
+  if(score > best){ best = score; localStorage.setItem('shooter_best', String(best)); }
+  elScore.textContent = score;
+  elBest.textContent = best;
+  popEl(elScore);
+  const lv = Math.floor(score/LEVEL_STEP) + 1;
+  if(lv > level){
+    level = lv;
+    elLvl.textContent = level;
+    popEl(elLvl);
+    Sound.fx.level();
+    texts.push({x:W/2, y:H*0.4, text:'第 '+level+' 关!', life:1.6, max:1.6, size:26, color:'#ffd740'});
+    flash = Math.max(flash, 0.5);
+  }
+}
+function explode(x,y,n,colors,spd){
+  for(let i=0;i<n;i++){
+    const a = Math.random()*Math.PI*2, v = spd*(0.3+Math.random()*0.8);
+    parts.push({x:x, y:y, vx:Math.cos(a)*v, vy:Math.sin(a)*v, life:0.5+Math.random()*0.4, max:0.9, size:2+Math.random()*3.5, color:colors[i%colors.length], grav:260});
+  }
+}
+function startGame(){
+  Sound.init(); Sound.resume();
+  resetPlayer();
+  bullets = []; ebs = []; enemies = []; items = []; parts = []; texts = []; rings = [];
+  score = 0; level = 1; elapsed = 0; spawnT = 1.0; shake = 0; flash = 0;
+  touchPos = null; spaceHeld = false;
+  elScore.textContent = '0';
+  elLvl.textContent = '1';
+  elBest.textContent = best;
+  updateLives();
+  hideOverlay();
+  state = 'playing';
+  Sound.startMusic();
+}
+function pauseGame(){
+  if(state!=='playing') return;
+  state = 'paused';
+  Sound.stopMusic();
+  overlay.innerHTML = '<div class="big">⏸ 已暂停</div><div class="sub">按 P 继续</div><button class="btn" id="resumeBtn">继 续</button>';
+  overlay.classList.remove('hidden');
+  document.getElementById('resumeBtn').addEventListener('click', resumeGame);
+}
+function resumeGame(){
+  if(state!=='paused') return;
+  state = 'playing';
+  hideOverlay();
+  Sound.resume(); Sound.startMusic();
+  lastTs = 0;
+}
+function hideOverlay(){ overlay.classList.add('hidden'); }
+function gameOver(){
+  if(state!=='playing') return;
+  state = 'over';
+  Sound.stopMusic();
+  Sound.fx.over();
+  shake = 1;
+  explode(player.x, player.y, 26, ['#4dd0e1','#fff','#ff5252','#ffd740'], 380);
+  if(score > best){ best = score; localStorage.setItem('shooter_best', String(best)); elBest.textContent = best; }
+  overlay.innerHTML = '<div class="big">💥 游戏结束</div><div class="sub">得分 <b>'+score+'</b> · 最高 <b>'+best+'</b><br>按 Enter 或 R 重新开始</div><button class="btn" id="againBtn">再 来 一 局</button>';
+  overlay.classList.remove('hidden');
+  document.getElementById('againBtn').addEventListener('click', startGame);
+}
+function winGame(){
+  if(state!=='playing') return;
+  state = 'over';
+  Sound.stopMusic();
+  Sound.fx.win();
+  texts.push({x:W/2, y:H*0.42, text:'通关!', life:2, max:2, size:36, color:'#ffd740'});
+  rings.push({x:W/2, y:H/2, r:20, vr:700, life:0.8, max:0.8});
+  if(score > best){ best = score; localStorage.setItem('shooter_best', String(best)); elBest.textContent = best; }
+  overlay.innerHTML = '<div class="big">🏆 通关!</div><div class="sub">你击穿了所有防线!<br>得分 <b>'+score+'</b> · 最高 <b>'+best+'</b></div><button class="btn" id="winBtn">再 来 一 局</button>';
+  overlay.classList.remove('hidden');
+  document.getElementById('winBtn').addEventListener('click', startGame);
+}
+function showMenu(){
+  state = 'menu';
+  overlay.innerHTML =
+    '<div class="big">✈ 飞机大战</div>' +
+    '<div class="sub">用 <span class="k">←</span><span class="k">↑</span><span class="k">→</span><span class="k">↓</span> 或 <span class="k">WASD</span> 移动<br>' +
+    '<span class="k">空格</span> 射击(可按住连发)<br>' +
+    '触屏: 拖动移动, 自动开火<br>' +
+    '捡道具: <b style="color:#ff8a65">◆双发</b> <b style="color:#4dd0e1">◆护盾</b> <b style="color:#ffd740">◆炸弹</b><br>' +
+    '每 500 分升级, 敌机更快更多!<br>' +
+    '<span class="k">P</span> 暂停 · <span class="k">R</span> 重开 · <span class="k">M/N</span> 音效/音乐</div>' +
+    '<button class="btn" id="startBtn">开 始</button>';
+  overlay.classList.remove('hidden');
+  document.getElementById('startBtn').addEventListener('click', startGame);
+}
+
+/* ============ 主更新 ============ */
+function updateFx(dt){
+  parts = parts.filter(p=>{
+    p.life -= dt;
+    p.vy += p.grav*dt;
+    p.x += p.vx*dt; p.y += p.vy*dt;
+    return p.life > 0;
+  });
+  texts = texts.filter(t=>{ t.life -= dt; t.y -= 38*dt; return t.life > 0; });
+  rings = rings.filter(r=>{ r.life -= dt; r.r += r.vr*dt; return r.life > 0; });
+  shake = Math.max(0, shake - dt*1.6);
+  flash = Math.max(0, flash - dt*1.5);
+}
+function update(dt){
+  elapsed += dt;
+  scrollStars(dt);
+  if(state==='playing'){
+    spawnT -= dt;
+    if(spawnT <= 0){
+      spawnWave();
+      spawnT = Math.max(0.45, 1.6 - (level-1)*0.12) * (0.8+Math.random()*0.4);
+    }
+    updatePlayer(dt);
+    updateBullets(dt);
+    updateEnemies(dt);
+    // 敌机撞玩家
+    for(let j=enemies.length-1;j>=0;j--){
+      const e = enemies[j];
+      if(hit(e, e.w, e.h, player, player.w, player.h)){
+        killEnemy(e, j);
+        hurtPlayer();
+      }
+    }
+    updateItems(dt);
+    updateFx(dt);
+    if(score >= WIN_SCORE) winGame();
+  } else if(state==='over'){
+    updateFx(dt);
+  }
+}
+
+/* ============ 绘制 ============ */
+function drawPlayer(){
+  const p = player;
+  if(state==='over') return;
+  ctx.save();
+  ctx.translate(p.x, p.y);
+  const blink = p.inv>0 ? (Math.sin(elapsed*26)>0 ? 1 : 0.35) : 1;
+  ctx.globalAlpha = blink;
+  // 护盾
+  if(p.shield){
+    const pulse = 0.5 + Math.sin(elapsed*6)*0.25;
+    ctx.fillStyle = 'rgba(77,208,225,0.10)';
+    ctx.beginPath(); ctx.arc(0,0,34,0,Math.PI*2); ctx.fill();
+    ctx.strokeStyle = 'rgba(77,208,225,'+pulse.toFixed(3)+')';
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(0,0,34,0,Math.PI*2); ctx.stroke();
+  }
+  // 引擎火焰
+  const fl = p.flame;
+  const fg = ctx.createLinearGradient(0,16,0,16+12+fl*10);
+  fg.addColorStop(0,'rgba(140,240,255,0.95)');
+  fg.addColorStop(1,'rgba(140,240,255,0)');
+  ctx.fillStyle = fg;
+  ctx.beginPath();
+  ctx.moveTo(-5,15);
+  ctx.lineTo(-3+fl*4, 15+11+fl*10);
+  ctx.lineTo(3-fl*4, 15+11+fl*10);
+  ctx.lineTo(5,15);
+  ctx.closePath(); ctx.fill();
+  // 机身
+  const g = ctx.createLinearGradient(0,-24,0,18);
+  g.addColorStop(0,'#aef0ff'); g.addColorStop(0.55,'#38a1f5'); g.addColorStop(1,'#1b4fc4');
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.moveTo(0,-24);
+  ctx.lineTo(-6,2);
+  ctx.lineTo(-5,16);
+  ctx.lineTo(5,16);
+  ctx.lineTo(6,2);
+  ctx.closePath(); ctx.fill();
+  // 机翼
+  const wg = ctx.createLinearGradient(0,-2,0,14);
+  wg.addColorStop(0,'#5ec8f7'); wg.addColorStop(1,'#2756c8');
+  ctx.fillStyle = wg;
+  ctx.beginPath();
+  ctx.moveTo(-6,0); ctx.lineTo(-22,10); ctx.lineTo(-19,13); ctx.lineTo(-5,9);
+  ctx.closePath(); ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(6,0); ctx.lineTo(22,10); ctx.lineTo(19,13); ctx.lineTo(5,9);
+  ctx.closePath(); ctx.fill();
+  // 尾翼
+  ctx.fillStyle = '#204bb0';
+  ctx.beginPath();
+  ctx.moveTo(-5,12); ctx.lineTo(-9,18); ctx.lineTo(-4,15);
+  ctx.closePath(); ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(5,12); ctx.lineTo(9,18); ctx.lineTo(4,15);
+  ctx.closePath(); ctx.fill();
+  // 座舱
+  ctx.fillStyle = '#d9f6ff';
+  ctx.beginPath(); ctx.ellipse(0,-8,3.4,6,0,0,Math.PI*2); ctx.fill();
+  ctx.fillStyle = 'rgba(255,255,255,0.85)';
+  ctx.beginPath(); ctx.arc(-1.3,-10,1.4,0,Math.PI*2); ctx.fill();
+  ctx.restore();
+}
+function drawEnemy(e){
+  ctx.save();
+  ctx.translate(e.x, e.y);
+  const t = e.t;
+  if(e.type===0){
+    // 普通机: 绿色宽翼战斗机
+    ctx.rotate(Math.sin(t*2.4)*0.05);
+    const g = ctx.createLinearGradient(0,-16,0,14);
+    g.addColorStop(0,'#d5ffdf'); g.addColorStop(0.5,'#4caf50'); g.addColorStop(1,'#1b5e20');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.moveTo(0,-15); ctx.lineTo(-6,2); ctx.lineTo(-5,12); ctx.lineTo(5,12); ctx.lineTo(6,2);
+    ctx.closePath(); ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(-6,0); ctx.lineTo(-21,9); ctx.lineTo(-19,12); ctx.lineTo(-5,8);
+    ctx.closePath(); ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(6,0); ctx.lineTo(21,9); ctx.lineTo(19,12); ctx.lineTo(5,8);
+    ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#2e7d32';
+    ctx.beginPath();
+    ctx.moveTo(-5,9); ctx.lineTo(-10,15); ctx.lineTo(-4,13);
+    ctx.closePath(); ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(5,9); ctx.lineTo(10,15); ctx.lineTo(4,13);
+    ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#e8f5e9';
+    ctx.beginPath(); ctx.ellipse(0,-6,3.6,5.4,0,0,Math.PI*2); ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,0.7)';
+    ctx.beginPath(); ctx.arc(-1.2,-7.5,1.3,0,Math.PI*2); ctx.fill();
+  } else if(e.type===1){
+    // 之字机: 紫色后掠翼
+    ctx.rotate(Math.sin(t*3.4)*0.09);
+    const g = ctx.createLinearGradient(0,-16,0,14);
+    g.addColorStop(0,'#e1bee7'); g.addColorStop(0.5,'#8e24aa'); g.addColorStop(1,'#4a148c');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.moveTo(0,-16); ctx.lineTo(-4,2); ctx.lineTo(-3,12); ctx.lineTo(3,12); ctx.lineTo(4,2);
+    ctx.closePath(); ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(-4,0); ctx.lineTo(-18,4); ctx.lineTo(-14,9); ctx.lineTo(-3,6);
+    ctx.closePath(); ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(4,0); ctx.lineTo(18,4); ctx.lineTo(14,9); ctx.lineTo(3,6);
+    ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#6a1b9a';
+    ctx.beginPath();
+    ctx.moveTo(-3,8); ctx.lineTo(-8,15); ctx.lineTo(-3,12);
+    ctx.closePath(); ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(3,8); ctx.lineTo(8,15); ctx.lineTo(3,12);
+    ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#f3e5f5';
+    ctx.beginPath(); ctx.ellipse(0,-6,3,5,0,0,Math.PI*2); ctx.fill();
+  } else {
+    // 小飞机: 红色高速箭头
+    ctx.rotate(Math.sin(t*5)*0.12);
+    const g = ctx.createLinearGradient(0,-12,0,10);
+    g.addColorStop(0,'#ffcdd2'); g.addColorStop(0.5,'#f44336'); g.addColorStop(1,'#b71c1c');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.moveTo(0,-12); ctx.lineTo(9,8); ctx.lineTo(0,2); ctx.lineTo(-9,8);
+    ctx.closePath(); ctx.fill();
+    ctx.fillStyle = 'rgba(255,183,77,'+(0.5+0.4*Math.sin(t*30)).toFixed(3)+')';
+    ctx.beginPath();
+    ctx.moveTo(-3,7); ctx.lineTo(0,12+Math.sin(t*30)*3); ctx.lineTo(3,7);
+    ctx.closePath(); ctx.fill();
+  }
+  ctx.restore();
+}
+function drawBullets(){
+  // 玩家子弹: 拖尾光弹
+  for(const b of bullets){
+    const g = ctx.createLinearGradient(b.x, b.y, b.x, b.y+18);
+    g.addColorStop(0,'rgba(140,240,255,0.9)');
+    g.addColorStop(1,'rgba(140,240,255,0)');
+    ctx.strokeStyle = g;
+    ctx.lineWidth = b.r*2;
+    ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(b.x,b.y); ctx.lineTo(b.x,b.y+18); ctx.stroke();
+    ctx.fillStyle = '#eaffff';
+    ctx.beginPath(); ctx.arc(b.x,b.y,b.r,0,Math.PI*2); ctx.fill();
+  }
+  // 敌弹: 红橙光球
+  for(const b of ebs){
+    const g = ctx.createRadialGradient(b.x,b.y,1, b.x,b.y,10);
+    g.addColorStop(0,'rgba(255,220,150,0.85)');
+    g.addColorStop(0.4,'rgba(255,120,60,0.5)');
+    g.addColorStop(1,'rgba(255,120,60,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(b.x,b.y,10,0,Math.PI*2); ctx.fill();
+    ctx.fillStyle = '#ffd0a0';
+    ctx.beginPath(); ctx.arc(b.x,b.y,b.r,0,Math.PI*2); ctx.fill();
+  }
+}
+function drawItem(it){
+  ctx.save();
+  ctx.translate(it.x, it.y);
+  const pulse = 1 + Math.sin(it.t*6)*0.1;
+  ctx.scale(pulse, pulse);
+  const col = it.type===0 ? '#ff8a65' : (it.type===1 ? '#4dd0e1' : '#ffd740');
+  // 光晕
+  const glow = ctx.createRadialGradient(0,0,2, 0,0,20);
+  glow.addColorStop(0, hexA(col,0.5));
+  glow.addColorStop(1, hexA(col,0));
+  ctx.fillStyle = glow;
+  ctx.beginPath(); ctx.arc(0,0,20,0,Math.PI*2); ctx.fill();
+  // 彩色菱形
+  ctx.save();
+  ctx.rotate(Math.PI/4);
+  const g = ctx.createLinearGradient(-11,-11, 11,11);
+  g.addColorStop(0, hexA(col,1));
+  g.addColorStop(1, hexA(col,0.72));
+  ctx.fillStyle = g;
+  ctx.fillRect(-11,-11,22,22);
+  ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+  ctx.lineWidth = 1.5;
+  ctx.strokeRect(-11,-11,22,22);
+  ctx.restore();
+  // 图形符号
+  if(it.type===0){          // 双发: 两根弹条
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(-7,-7,4.5,14);
+    ctx.fillRect(2.5,-7,4.5,14);
+  } else if(it.type===1){   // 护盾: 盾形
+    ctx.beginPath();
+    ctx.moveTo(0,-8); ctx.lineTo(7,-5); ctx.lineTo(7,1);
+    ctx.quadraticCurveTo(7,7,0,10);
+    ctx.quadraticCurveTo(-7,7,-7,1); ctx.lineTo(-7,-5);
+    ctx.closePath();
+    ctx.fillStyle = '#fff'; ctx.fill();
+    ctx.strokeStyle = 'rgba(0,40,60,0.5)'; ctx.lineWidth = 1.4; ctx.stroke();
+  } else {                  // 炸弹: 圆+火花
+    ctx.fillStyle = '#fff';
+    ctx.beginPath(); ctx.arc(0,0,5.2,0,Math.PI*2); ctx.fill();
+    ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.8; ctx.lineCap = 'round';
+    for(let i=0;i<4;i++){
+      const a = i*Math.PI/2 + Math.PI/4;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a)*8, Math.sin(a)*8);
+      ctx.lineTo(Math.cos(a)*12, Math.sin(a)*12);
+      ctx.stroke();
+    }
+  }
+  // 文字标注
+  const label = it.type===0 ? '双发' : (it.type===1 ? '护盾' : '炸弹');
+  ctx.font = 'bold 11px "Microsoft YaHei",sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillStyle = 'rgba(0,0,0,0.55)';
+  ctx.fillText(label, 1, 28);
+  ctx.fillStyle = col;
+  ctx.fillText(label, 0, 27);
+  ctx.restore();
+}
+function drawFx(){
+  for(const p of parts){
+    ctx.globalAlpha = Math.max(0, p.life/p.max);
+    ctx.fillStyle = p.color;
+    ctx.beginPath(); ctx.arc(p.x, p.y, p.size, 0, Math.PI*2); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+  for(const t of texts){
+    const a = Math.min(1, (t.life/t.max)*1.4);
+    ctx.globalAlpha = a;
+    ctx.font = 'bold '+t.size+'px "Microsoft YaHei",sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = 'rgba(0,0,0,0.5)';
+    ctx.fillText(t.text, t.x+1, t.y+1);
+    ctx.fillStyle = t.color;
+    ctx.fillText(t.text, t.x, t.y);
+  }
+  ctx.globalAlpha = 1;
+  for(const r of rings){
+    ctx.strokeStyle = hexA('#ffffff', Math.max(0, r.life/r.max));
+    ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.arc(r.x, r.y, r.r, 0, Math.PI*2); ctx.stroke();
+  }
+}
+function drawDblBar(){
+  if(player && player.dbl > 0){
+    const w = 120, x = W/2-w/2, y = 8;
+    ctx.fillStyle = 'rgba(0,0,0,0.45)';
+    ctx.fillRect(x, y, w, 6);
+    const frac = player.dbl/8;
+    const g = ctx.createLinearGradient(x,y, x+w,y);
+    g.addColorStop(0,'#ff8a65'); g.addColorStop(1,'#ffd740');
+    ctx.fillStyle = g;
+    ctx.fillRect(x, y, w*frac, 6);
+    ctx.strokeStyle = 'rgba(255,255,255,0.5)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(x, y, w, 6);
+    ctx.font = '10px "Microsoft YaHei",sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#ffd0c0';
+    ctx.fillText('双发火力', W/2, y+16);
+  }
+}
+function draw(){
+  ctx.clearRect(0,0,W,H);
+  ctx.save();
+  if(shake > 0.01){
+    ctx.translate((Math.random()-0.5)*14*shake, (Math.random()-0.5)*14*shake);
+  }
+  drawStars();
+  for(const it of items) drawItem(it);
+  drawBullets();
+  for(const e of enemies) drawEnemy(e);
+  drawPlayer();
+  drawFx();
+  drawDblBar();
+  ctx.restore();
+  if(flash > 0){
+    ctx.fillStyle = 'rgba(255,255,255,'+(flash*0.22).toFixed(3)+')';
+    ctx.fillRect(0,0,W,H);
+  }
+}
+
+/* ============ 主循环 ============ */
+function loop(ts){
+  requestAnimationFrame(loop);
+  if(!lastTs) lastTs = ts;
+  const dt = Math.min((ts-lastTs)/1000, 0.05);
+  lastTs = ts;
+  update(dt);
+  draw();
+}
+
+/* ============ 键盘 & 触屏 ============ */
+window.addEventListener('keydown', e=>{
+  if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown',' '].includes(e.key)) e.preventDefault();
+  Sound.init(); Sound.resume();
+  const k = e.key;
+  if(k==='m'||k==='M'){ toggleSfx(); return; }
+  if(k==='n'||k==='N'){ toggleMusic(); return; }
+  if(k==='p'||k==='P'){ if(state==='playing') pauseGame(); else if(state==='paused') resumeGame(); return; }
+  if(k==='r'||k==='R'){ if(state!=='menu') startGame(); return; }
+  if(k==='Enter' && !e.repeat){ if(state==='menu'||state==='over') startGame(); else if(state==='paused') resumeGame(); return; }
+  switch(k){
+    case 'ArrowLeft': case 'a': case 'A': keys.l = true; break;
+    case 'ArrowRight': case 'd': case 'D': keys.r = true; break;
+    case 'ArrowUp': case 'w': case 'W': keys.u = true; break;
+    case 'ArrowDown': case 's': case 'S': keys.d = true; break;
+    case ' ': spaceHeld = true; break;
+  }
+});
+window.addEventListener('keyup', e=>{
+  switch(e.key){
+    case 'ArrowLeft': case 'a': case 'A': keys.l = false; break;
+    case 'ArrowRight': case 'd': case 'D': keys.r = false; break;
+    case 'ArrowUp': case 'w': case 'W': keys.u = false; break;
+    case 'ArrowDown': case 's': case 'S': keys.d = false; break;
+    case ' ': spaceHeld = false; break;
+  }
+});
+window.addEventListener('blur', ()=>{ keys.l=keys.r=keys.u=keys.d=false; spaceHeld=false; touchActive=false; touchPos=null; });
+function setTouch(e){
+  const r = canvas.getBoundingClientRect();
+  const x = (e.clientX - r.left) * (W/r.width);
+  const y = (e.clientY - r.top) * (H/r.height) - 70;   // 手指上方偏移, 不遮住飞机
+  touchPos = {x:clamp(x,20,W-20), y:clamp(y,H*0.35,H-30)};
+}
+canvas.addEventListener('pointerdown', e=>{
+  e.preventDefault();
+  Sound.init(); Sound.resume();
+  touchActive = true;
+  setTouch(e);
+});
+canvas.addEventListener('pointermove', e=>{ if(touchActive) setTouch(e); });
+window.addEventListener('pointerup', ()=>{ touchActive = false; touchPos = null; });
+
+/* ============ 音效开关 ============ */
+function toggleSfx(){
+  Sound.sfxOn = !Sound.sfxOn;
+  btnSfx.textContent = Sound.sfxOn ? '🔊 音效' : '🔇 静音';
+  btnSfx.classList.toggle('off', !Sound.sfxOn);
+  if(Sound.sfxOn && Sound.ctx) Sound.fx.power();
+}
+function toggleMusic(){
+  Sound.musicOn = !Sound.musicOn;
+  btnMusic.textContent = Sound.musicOn ? '🎵 音乐' : '🎵 已关';
+  btnMusic.classList.toggle('off', !Sound.musicOn);
+  if(Sound.musicOn) Sound.startMusic(); else Sound.stopMusic();
+}
+btnSfx.addEventListener('click', toggleSfx);
+btnMusic.addEventListener('click', toggleMusic);
+
+/* ============ 启动 ============ */
+initStars();
+resetPlayer();
+updateLives();
+showMenu();
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>

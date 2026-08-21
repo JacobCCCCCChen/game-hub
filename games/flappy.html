@@ -1,0 +1,593 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="description" content="Flappy 小鸟小游戏 - 带音效">
+<title>Flappy 小鸟</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🐤</text></svg>">
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html,body { height:100%; }
+  body {
+    font-family:"Segoe UI","PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+    background: radial-gradient(1100px 650px at 50% -10%, #123a52 0%, #0a2436 45%, #041019 100%);
+    color:#e6f7ff; min-height:100vh; display:flex; align-items:center; justify-content:center; overflow:hidden;
+  }
+  #app { display:flex; flex-direction:column; align-items:center; gap:12px; padding:14px; }
+  header { display:flex; align-items:center; gap:12px; flex-wrap:wrap; justify-content:center; }
+  h1 {
+    font-size:28px; letter-spacing:4px; font-weight:800;
+    background:linear-gradient(90deg,#4dd0e1,#69f0ae,#ffd54f,#ffab40);
+    -webkit-background-clip:text; background-clip:text; color:transparent;
+  }
+  header button {
+    background:rgba(255,255,255,.08); border:1px solid rgba(255,255,255,.15);
+    color:#d6f4ff; border-radius:8px; padding:4px 10px; font-size:13px; cursor:pointer; transition:.15s;
+  }
+  header button:hover { background:rgba(255,255,255,.18); }
+  header button.off { opacity:.45; }
+  #hud { display:flex; gap:10px; width:min(92vw,400px); }
+  .box {
+    flex:1; background:rgba(255,255,255,.06); border:1px solid rgba(255,255,255,.12);
+    border-radius:12px; padding:8px 10px; text-align:center;
+  }
+  .box .lbl { font-size:11px; letter-spacing:2px; color:#8fd8ea; }
+  .box .val { font-size:22px; font-weight:800; font-variant-numeric:tabular-nums; transition:transform .15s; display:inline-block; }
+  .box .val.pop { transform:scale(1.25); }
+  #boardWrap { position:relative; }
+  canvas#board {
+    display:block; width:min(86vw,400px); height:auto; aspect-ratio:2/3; border-radius:16px;
+    background:#071a2e; box-shadow:0 0 0 1px rgba(255,255,255,.12), 0 18px 50px rgba(0,0,0,.55);
+    touch-action:none;
+  }
+  #overlay {
+    position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center;
+    gap:12px; background:rgba(3,14,22,.76); backdrop-filter:blur(5px); border-radius:16px;
+    text-align:center; padding:18px; z-index:5; cursor:pointer;
+  }
+  #overlay.hidden { display:none; }
+  #overlay .big { font-size:34px; font-weight:800; letter-spacing:3px; }
+  #overlay .sub { font-size:13px; color:#bfe9f5; line-height:2; }
+  #overlay .sub .k { display:inline-block; background:rgba(255,255,255,.14); border-radius:5px; padding:0 7px; font-size:12px; margin:0 2px; }
+  #overlay .row { display:flex; gap:10px; }
+  #overlay .btn {
+    background:linear-gradient(135deg,#4dd0e1,#00b0ff); border:none; color:#04222e; font-size:16px; font-weight:800;
+    padding:10px 28px; border-radius:999px; cursor:pointer; box-shadow:0 8px 24px rgba(77,208,225,.35);
+    transition:.15s; letter-spacing:1px;
+  }
+  #overlay .btn.ghost { background:rgba(255,255,255,.1); color:#fff; box-shadow:none; border:1px solid rgba(255,255,255,.25); }
+  #overlay .btn:hover { transform:translateY(-2px); }
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <h1>🐤 Flappy 小鸟</h1>
+    <button id="btnSfx" title="音效开关 (M)">🔊 音效</button>
+    <button id="btnMusic" title="音乐开关 (N)">🎵 音乐</button>
+  </header>
+  <div id="hud">
+    <div class="box"><div class="lbl">得分</div><div class="val" id="score">0</div></div>
+    <div class="box"><div class="lbl">最高分</div><div class="val" id="best">0</div></div>
+    <div class="box"><div class="lbl">距离</div><div class="val" id="meters">0m</div></div>
+  </div>
+  <div id="boardWrap">
+    <canvas id="board" width="400" height="600"></canvas>
+    <div id="overlay"></div>
+  </div>
+</div>
+
+<script>
+'use strict';
+/* ============ 常量 ============ */
+const W = 400, H = 600;
+const GROUND_H = 90, GROUND_Y = H - GROUND_H;
+const BIRD_X = 110, BIRD_R = 15;
+const GRAV = 1500, FLAP_V = -400;
+const PIPE_W = 64, PIPE_SPEED = 150, PIPE_SPACING = 240;
+const GAP_START = 172, GAP_MIN = 112, GAP_SHRINK = 3.2;   // 缺口随分数缩小
+const ROT_UP = -0.45, ROT_DOWN = 1.45;
+
+/* ============ 音效引擎 ============ */
+const Sound = {
+  ctx:null, master:null, musicGain:null,
+  sfxOn:true, musicOn:true, timer:null, step:0, nextTime:0,
+  STEP: 60/96/2,
+  BASS:[48,null,48,null,53,null,53,null,55,null,55,null,53,null,53,null,
+        45,null,45,null,50,null,50,null,52,null,52,null,50,null,50,null],
+  LEAD:[72,null,null,null,76,null,null,79,81,null,79,null,76,null,72,null,
+        69,null,null,null,74,null,null,77,79,null,77,null,74,null,72,null],
+  init(){
+    if(this.ctx) return;
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if(!AC) return;
+    this.ctx = new AC();
+    this.master = this.ctx.createGain();
+    this.master.gain.value = 0.5;
+    this.master.connect(this.ctx.destination);
+    this.musicGain = this.ctx.createGain();
+    this.musicGain.gain.value = 0.13;
+    this.musicGain.connect(this.master);
+  },
+  resume(){ if(this.ctx && this.ctx.state==='suspended') this.ctx.resume(); },
+  tone(f,dur,type,vol,slide,when){
+    if(!this.ctx || !this.sfxOn) return;
+    const t = when!==undefined ? when : this.ctx.currentTime;
+    const o = this.ctx.createOscillator(), g = this.ctx.createGain();
+    o.type = type;
+    o.frequency.setValueAtTime(Math.max(1,f), t);
+    if(slide) o.frequency.exponentialRampToValueAtTime(Math.max(1,f+slide), t+dur);
+    g.gain.setValueAtTime(0.0001,t);
+    g.gain.exponentialRampToValueAtTime(vol, t+0.012);
+    g.gain.exponentialRampToValueAtTime(0.0001, t+dur);
+    o.connect(g); g.connect(this.master);
+    o.start(t); o.stop(t+dur+0.05);
+  },
+  noise(dur,vol,when){
+    if(!this.ctx || !this.sfxOn) return;
+    const t = when!==undefined ? when : this.ctx.currentTime;
+    const len = Math.max(1, Math.floor(this.ctx.sampleRate*dur));
+    const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+    const d = buf.getChannelData(0);
+    for(let i=0;i<len;i++) d[i] = (Math.random()*2-1)*(1-i/len);
+    const src = this.ctx.createBufferSource();
+    src.buffer = buf;
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(vol, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t+dur);
+    src.connect(g); g.connect(this.master);
+    src.start(t);
+  },
+  note(f,dur,type,vol,when){
+    if(!this.ctx || !this.musicOn) return;
+    const o = this.ctx.createOscillator(), g = this.ctx.createGain();
+    o.type = type; o.frequency.value = f;
+    g.gain.setValueAtTime(0.0001, when);
+    g.gain.exponentialRampToValueAtTime(vol, when+0.02);
+    g.gain.exponentialRampToValueAtTime(0.0001, when+dur);
+    o.connect(g); g.connect(this.musicGain);
+    o.start(when); o.stop(when+dur+0.05);
+  },
+  midi(m){ return 440*Math.pow(2,(m-69)/12); },
+  fx:{
+    flap(){ Sound.tone(280,0.09,'sine',0.16,320); },
+    score(){
+      Sound.tone(880,0.09,'sine',0.15);
+      Sound.tone(1318,0.14,'sine',0.13,0,(Sound.ctx?Sound.ctx.currentTime:0)+0.07);
+    },
+    hit(){ Sound.noise(0.18,0.32); Sound.tone(170,0.16,'square',0.2,-90); },
+    ground(){ Sound.tone(130,0.22,'square',0.24,-70); Sound.noise(0.12,0.22); },
+    over(){ [392,330,262,196,131].forEach((f,i)=>Sound.tone(f,0.26,'sawtooth',0.13,-18,(Sound.ctx?Sound.ctx.currentTime:0)+i*0.17)); },
+    record(){ [523,659,784,1047,1319].forEach((f,i)=>Sound.tone(f,0.2,'triangle',0.16,0,(Sound.ctx?Sound.ctx.currentTime:0)+i*0.09)); }
+  },
+  startMusic(){
+    if(!this.ctx || !this.musicOn || this.timer) return;
+    this.nextTime = this.ctx.currentTime + 0.05;
+    this.step = 0;
+    this.timer = setInterval(()=>this.musicTick(), 80);
+  },
+  stopMusic(){ if(this.timer){ clearInterval(this.timer); this.timer=null; } },
+  musicTick(){
+    if(!this.musicOn){ this.stopMusic(); return; }
+    while(this.nextTime < this.ctx.currentTime + 0.35){
+      const i = this.step % 32;
+      const b = this.BASS[i]; if(b) this.note(this.midi(b), 0.25, 'sine', 0.09, this.nextTime);
+      const l = this.LEAD[i]; if(l) this.note(this.midi(l), 0.22, 'triangle', 0.045, this.nextTime);
+      this.nextTime += this.STEP;
+      this.step++;
+    }
+  }
+};
+
+/* ============ DOM ============ */
+const canvas = document.getElementById('board');
+const ctx = canvas.getContext('2d');
+const overlay = document.getElementById('overlay');
+const elScore = document.getElementById('score');
+const elBest = document.getElementById('best');
+const elMeters = document.getElementById('meters');
+const btnSfx = document.getElementById('btnSfx');
+const btnMusic = document.getElementById('btnMusic');
+const dpr = Math.min(window.devicePixelRatio||1, 2);
+canvas.width = W*dpr; canvas.height = H*dpr;
+ctx.scale(dpr, dpr);
+
+/* ============ 状态 ============ */
+let bird = { y:H/2, vy:0, rot:0, wing:0 };
+let pipes = [], score = 0, best = parseInt(localStorage.getItem('flappy_best')||'0',10)||0;
+let meters = 0, distPx = 0;
+let state = 'menu';            // menu | playing | over
+let parts = [], popups = [], flash = 0, deathTimer = 0, newRecord = false;
+let cloudA = 0, cloudB = 0, groundOff = 0, menuT = 0, lastTs = 0;
+const stars = [];
+for(let i=0;i<46;i++) stars.push({ x:Math.random()*W, y:Math.random()*(GROUND_Y-30), r:Math.random()*1.3+0.4, a:Math.random()*0.5+0.15, tw:Math.random()*6.28 });
+elBest.textContent = best;
+
+/* ============ 工具 ============ */
+function gapAt(s){ return Math.max(GAP_MIN, GAP_START - s*GAP_SHRINK); }
+function circleRect(cx,cy,r,rx,ry,rw,rh){
+  if(rw<=0 || rh<=0) return false;
+  const nx = Math.max(rx, Math.min(cx, rx+rw));
+  const ny = Math.max(ry, Math.min(cy, ry+rh));
+  const dx = cx-nx, dy = cy-ny;
+  return dx*dx + dy*dy <= r*r;
+}
+function addPipe(x){
+  const gap = gapAt(score);
+  const minY = gap/2 + 60, maxY = GROUND_Y - gap/2 - 60;
+  pipes.push({ x, gy: minY + Math.random()*(maxY-minY), passed:false });
+}
+function spawnPopup(x,y,text){
+  popups.push({ x, y, text, life:1 });
+}
+
+/* ============ 流程 ============ */
+function startGame(){
+  Sound.init(); Sound.resume();
+  bird = { y:H/2, vy:0, rot:0, wing:0 };
+  pipes = []; score = 0; meters = 0; distPx = 0;
+  parts = []; popups = []; flash = 0; deathTimer = 0; newRecord = false;
+  addPipe(W + 90);
+  elScore.textContent = '0';
+  elMeters.textContent = '0m';
+  elBest.textContent = best;
+  hideOverlay();
+  state = 'playing';
+  Sound.startMusic();
+}
+function flap(){
+  if(state!=='playing') return;
+  bird.vy = FLAP_V;
+  bird.wing += 1.15;
+  Sound.fx.flap();
+}
+function die(kind){
+  if(state!=='playing') return;
+  state = 'over';
+  Sound.stopMusic();
+  if(kind === 'ground') Sound.fx.ground(); else Sound.fx.hit();
+  flash = 1;
+  newRecord = score > best;
+  if(newRecord){ best = score; localStorage.setItem('flappy_best', String(best)); elBest.textContent = best; }
+  const cols = ['#ffd54f','#fff176','#ffb300','#ff8f00','#ffffff'];
+  for(let i=0;i<30;i++) parts.push({
+    x:BIRD_X, y:bird.y,
+    vx:(Math.random()-0.5)*460, vy:-Math.random()*380-60,
+    life:0.8, max:0.8, size:4+Math.random()*3,
+    color:cols[i%cols.length], grav:700
+  });
+  deathTimer = 0.9;
+}
+function showOver(){
+  Sound.fx.over();
+  if(newRecord) setTimeout(()=>Sound.fx.record(), 650);
+  overlay.innerHTML =
+    (newRecord ? '<div class="big">🎉 新纪录!</div>' : '<div class="big">💀 游戏结束</div>') +
+    '<div class="sub">得分 <b>'+score+'</b> · 最高 <b>'+best+'</b><br>' +
+    (newRecord ? '恭喜打破最高纪录!<br>' : '') +
+    '按 空格 或 Enter 再来一局</div>' +
+    '<button class="btn" id="againBtn">再 来 一 局</button>';
+  overlay.classList.remove('hidden');
+  document.getElementById('againBtn').addEventListener('click', startGame);
+}
+function hideOverlay(){ overlay.classList.add('hidden'); }
+function popScore(){
+  const v = document.getElementById('score');
+  v.classList.remove('pop'); void v.offsetWidth; v.classList.add('pop');
+}
+
+/* ============ 更新 ============ */
+function update(dt){
+  // 背景滚动(始终)
+  menuT += dt;
+  cloudA += dt*8;          // 远层云(慢)
+  cloudB += dt*20;         // 近层云(快)
+  groundOff += PIPE_SPEED*dt;
+
+  if(state === 'playing'){
+    // 物理
+    bird.vy += GRAV*dt;
+    bird.y += bird.vy*dt;
+    // 旋转: 上升抬头 / 下落低头
+    const target = bird.vy < 0 ? ROT_UP : Math.min(ROT_DOWN, ROT_UP + (bird.vy/500)*(ROT_DOWN-ROT_UP));
+    bird.rot += (target - bird.rot) * Math.min(1, dt*9);
+    bird.wing += dt*11;
+    // 管道
+    for(const p of pipes) p.x -= PIPE_SPEED*dt;
+    if(!pipes.length || pipes[pipes.length-1].x < W - PIPE_SPACING) addPipe(W + 20);
+    pipes = pipes.filter(p => p.x + PIPE_W > -10);
+    // 穿过得分
+    for(const p of pipes){
+      if(!p.passed && p.x + PIPE_W < BIRD_X - BIRD_R){
+        p.passed = true;
+        score++;
+        elScore.textContent = score;
+        popScore();
+        spawnPopup(p.x + PIPE_W/2, p.gy, '+1');
+        Sound.fx.score();
+      }
+    }
+    // 飞行距离(米)
+    distPx += PIPE_SPEED*dt;
+    const m = Math.floor(distPx/70);
+    if(m !== meters){ meters = m; elMeters.textContent = m + 'm'; }
+    // 碰撞: 天花板 / 地面 / 管道
+    if(bird.y - BIRD_R < 0){ bird.y = BIRD_R; die('pipe'); return; }
+    if(bird.y + BIRD_R > GROUND_Y){ bird.y = GROUND_Y - BIRD_R; die('ground'); return; }
+    const gap = gapAt(score);
+    for(const p of pipes){
+      const topH = p.gy - gap/2, botY = p.gy + gap/2;
+      if(circleRect(BIRD_X, bird.y, BIRD_R, p.x, 0, PIPE_W, topH) ||
+         circleRect(BIRD_X, bird.y, BIRD_R, p.x, botY, PIPE_W, GROUND_Y - botY)){
+        die('pipe'); return;
+      }
+    }
+  } else if(state === 'over'){
+    if(deathTimer > 0){
+      deathTimer -= dt;
+      bird.vy += GRAV*dt;
+      bird.y += bird.vy*dt;
+      bird.rot += dt*9;                       // 坠落旋转
+      if(bird.y + BIRD_R > GROUND_Y){ bird.y = GROUND_Y - BIRD_R; bird.vy = 0; }
+      if(deathTimer <= 0) showOver();
+    }
+  } else if(state === 'menu'){
+    bird.y = H/2 + Math.sin(menuT*2.2)*10;    // 待机漂浮
+    bird.rot = Math.sin(menuT*2.2 + 1)*0.12;
+    bird.wing += dt*12;
+  }
+}
+
+/* ============ 绘制 ============ */
+function drawCloud(x,y,s){
+  ctx.beginPath();
+  ctx.arc(x, y, 16*s, 0, Math.PI*2);
+  ctx.arc(x+18*s, y-8*s, 13*s, 0, Math.PI*2);
+  ctx.arc(x+36*s, y, 15*s, 0, Math.PI*2);
+  ctx.arc(x+17*s, y+7*s, 13*s, 0, Math.PI*2);
+  ctx.fill();
+}
+function drawClouds(alpha, off, sc){
+  ctx.globalAlpha = alpha;
+  ctx.fillStyle = '#fff';
+  for(let i=0;i<6;i++){
+    const x = ((i*150 + off*sc) % (W + 220)) - 110;
+    const y = 36 + ((i*83 + off) % 180);
+    drawCloud(x, y, 0.85*sc);
+  }
+  ctx.globalAlpha = 1;
+}
+function drawPipe(x, gy, gap){
+  const topH = gy - gap/2, botY = gy + gap/2, botH = GROUND_Y - botY;
+  const grad = ctx.createLinearGradient(x,0,x+PIPE_W,0);
+  grad.addColorStop(0,'#3f9e4a');
+  grad.addColorStop(0.5,'#57c264');
+  grad.addColorStop(1,'#2f7a38');
+  ctx.fillStyle = grad;
+  ctx.fillRect(x, 0, PIPE_W, topH);
+  ctx.fillRect(x, botY, PIPE_W, botH);
+  // 喇叭口(加宽帽)
+  ctx.fillRect(x-5, topH-26, PIPE_W+10, 26);
+  ctx.fillRect(x-5, botY, PIPE_W+10, 26);
+  // 边框
+  ctx.strokeStyle = 'rgba(10,60,20,0.65)';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(x, 0, PIPE_W, topH);
+  ctx.strokeRect(x, botY, PIPE_W, botH);
+  ctx.strokeRect(x-5, topH-26, PIPE_W+10, 26);
+  ctx.strokeRect(x-5, botY, PIPE_W+10, 26);
+  // 左缘高光
+  ctx.fillStyle = 'rgba(255,255,255,0.16)';
+  ctx.fillRect(x+5, 0, 7, Math.max(0, topH-26));
+  ctx.fillRect(x+5, botY, 7, Math.max(0, botH-26));
+  ctx.fillRect(x, topH-26, 6, 26);
+  ctx.fillRect(x, botY, 6, 26);
+  // 右缘暗部
+  ctx.fillStyle = 'rgba(0,0,0,0.14)';
+  ctx.fillRect(x+PIPE_W-5, 0, 5, topH);
+  ctx.fillRect(x+PIPE_W-5, botY, 5, botH);
+}
+function drawGround(){
+  const g = ctx.createLinearGradient(0,GROUND_Y,0,H);
+  g.addColorStop(0,'#8a5a2b');
+  g.addColorStop(0.25,'#7a4c22');
+  g.addColorStop(1,'#4e3014');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, GROUND_Y, W, GROUND_H);
+  // 草地
+  ctx.fillStyle = '#4caf50';
+  ctx.fillRect(0, GROUND_Y, W, 10);
+  ctx.fillStyle = 'rgba(255,255,255,0.10)';
+  ctx.fillRect(0, GROUND_Y, W, 2);
+  // 滚动条纹
+  const off = groundOff % 44;
+  ctx.fillStyle = 'rgba(255,255,255,0.09)';
+  for(let x=-44+off; x<W; x+=44) ctx.fillRect(x, GROUND_Y, 14, 10);
+  ctx.fillStyle = 'rgba(0,0,0,0.12)';
+  for(let x=-44+off; x<W; x+=44) ctx.fillRect(x, GROUND_Y+28, 10, 44);
+  ctx.fillStyle = 'rgba(0,0,0,0.25)';
+  ctx.fillRect(0, GROUND_Y+10, W, 2);
+}
+function drawBird(){
+  ctx.save();
+  ctx.translate(BIRD_X, bird.y);
+  ctx.rotate(bird.rot);
+  // 光晕
+  const glow = ctx.createRadialGradient(0,0,2, 0,0,26);
+  glow.addColorStop(0,'rgba(255,224,130,0.25)');
+  glow.addColorStop(1,'rgba(255,224,130,0)');
+  ctx.fillStyle = glow;
+  ctx.beginPath(); ctx.arc(0,0,26,0,Math.PI*2); ctx.fill();
+  // 身体(黄色圆身)
+  const body = ctx.createRadialGradient(-4,-5,2, 0,0,17);
+  body.addColorStop(0,'#fff59d');
+  body.addColorStop(0.5,'#ffd54f');
+  body.addColorStop(1,'#f9a825');
+  ctx.fillStyle = body;
+  ctx.beginPath(); ctx.arc(0,0,15,0,Math.PI*2); ctx.fill();
+  // 肚皮
+  ctx.fillStyle = 'rgba(255,250,220,0.9)';
+  ctx.beginPath(); ctx.ellipse(1,7,9,6.5,0,0,Math.PI*2); ctx.fill();
+  // 翅膀(上下扇动)
+  const wa = Math.sin(bird.wing)*0.85;
+  ctx.save();
+  ctx.translate(-3,0);
+  ctx.rotate(wa);
+  ctx.fillStyle = '#f5b13d';
+  ctx.strokeStyle = '#c47f22';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.ellipse(0,4,8.5,5,0,0,Math.PI*2); ctx.fill(); ctx.stroke();
+  ctx.restore();
+  // 眼睛
+  ctx.fillStyle = '#fff';
+  ctx.beginPath(); ctx.arc(6,-6,5,0,Math.PI*2); ctx.fill();
+  ctx.fillStyle = '#1a1a1a';
+  ctx.beginPath(); ctx.arc(7.5,-6,2.5,0,Math.PI*2); ctx.fill();
+  ctx.fillStyle = 'rgba(255,255,255,0.9)';
+  ctx.beginPath(); ctx.arc(8.6,-7.2,1,0,Math.PI*2); ctx.fill();
+  // 嘴喙
+  ctx.fillStyle = '#ffa726';
+  ctx.beginPath(); ctx.moveTo(11,-2); ctx.lineTo(20,1); ctx.lineTo(11,4); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = '#ef6c00';
+  ctx.beginPath(); ctx.moveTo(11,4); ctx.lineTo(18,3); ctx.lineTo(11,7); ctx.closePath(); ctx.fill();
+  ctx.restore();
+}
+function draw(){
+  ctx.clearRect(0,0,W,H);
+  // 天空
+  const sky = ctx.createLinearGradient(0,0,0,H);
+  sky.addColorStop(0,'#071a2e');
+  sky.addColorStop(0.55,'#0e2f52');
+  sky.addColorStop(1,'#144a63');
+  ctx.fillStyle = sky;
+  ctx.fillRect(0,0,W,H);
+  // 星星
+  for(const s of stars){
+    const a = s.a * (0.6 + 0.4*Math.sin(menuT*2 + s.tw));
+    ctx.fillStyle = 'rgba(255,255,255,'+a.toFixed(3)+')';
+    ctx.beginPath(); ctx.arc(s.x, s.y, s.r, 0, Math.PI*2); ctx.fill();
+  }
+  // 两层视差云
+  drawClouds(0.09, cloudA, 1.0);
+  drawClouds(0.16, cloudB, 1.6);
+  // 管道
+  const gap = gapAt(score);
+  for(const p of pipes) drawPipe(p.x, p.gy, gap);
+  // 地面
+  drawGround();
+  // 小鸟
+  drawBird();
+  // 粒子
+  parts = parts.filter(p=>{
+    p.life -= 0.016;
+    p.vy += p.grav*0.016;
+    p.x += p.vx*0.016; p.y += p.vy*0.016;
+    return p.life > 0;
+  });
+  for(const p of parts){
+    ctx.globalAlpha = Math.max(0, p.life/p.max);
+    ctx.fillStyle = p.color;
+    ctx.beginPath(); ctx.arc(p.x, p.y, p.size, 0, Math.PI*2); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+  // 得分飘字
+  popups = popups.filter(t=>{
+    t.life -= 0.018;
+    t.y -= 42*0.016;
+    return t.life > 0;
+  });
+  ctx.textAlign = 'center';
+  ctx.font = '700 22px "Segoe UI","PingFang SC","Microsoft YaHei",sans-serif';
+  for(const t of popups){
+    ctx.globalAlpha = Math.max(0, t.life);
+    ctx.strokeStyle = 'rgba(0,0,0,0.65)';
+    ctx.lineWidth = 4;
+    ctx.strokeText(t.text, t.x, t.y);
+    ctx.fillStyle = '#ffd54f';
+    ctx.fillText(t.text, t.x, t.y);
+  }
+  ctx.globalAlpha = 1;
+  // 死亡红色闪光
+  if(flash>0){
+    flash = Math.max(0, flash-0.05);
+    ctx.fillStyle = 'rgba(255,60,60,'+(flash*0.4).toFixed(3)+')';
+    ctx.fillRect(0,0,W,H);
+  }
+}
+
+/* ============ 主循环 ============ */
+function loop(ts){
+  requestAnimationFrame(loop);
+  if(!lastTs) lastTs = ts;
+  const dt = Math.min((ts-lastTs)/1000, 0.05);
+  lastTs = ts;
+  update(dt);
+  draw();
+}
+
+/* ============ 键盘 & 触屏 ============ */
+window.addEventListener('keydown', e=>{
+  if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown',' '].includes(e.key)) e.preventDefault();
+  Sound.init(); Sound.resume();
+  const k = e.key;
+  if(k==='m'||k==='M'){ toggleSfx(); return; }
+  if(k==='n'||k==='N'){ toggleMusic(); return; }
+  if(k==='r'||k==='R'){ startGame(); return; }
+  if(k==='Enter' && !e.repeat){
+    if(state==='menu' || (state==='over' && deathTimer<=0)) startGame();
+    return;
+  }
+  if(k===' ' || k==='ArrowUp' || k==='w' || k==='W'){
+    if(state==='menu') startGame();
+    else if(state==='playing') flap();
+    else if(state==='over' && deathTimer<=0) startGame();
+  }
+});
+canvas.addEventListener('pointerdown', e=>{
+  e.preventDefault();
+  Sound.init(); Sound.resume();
+  if(state==='menu') startGame();
+  else if(state==='playing') flap();
+  else if(state==='over' && deathTimer<=0) startGame();
+});
+overlay.addEventListener('click', ()=>{
+  if(state==='menu' || state==='over') startGame();
+});
+
+/* ============ 音效开关 ============ */
+function toggleSfx(){
+  Sound.sfxOn = !Sound.sfxOn;
+  btnSfx.textContent = Sound.sfxOn ? '🔊 音效' : '🔇 静音';
+  btnSfx.classList.toggle('off', !Sound.sfxOn);
+  if(Sound.sfxOn && Sound.ctx) Sound.fx.flap();
+}
+function toggleMusic(){
+  Sound.musicOn = !Sound.musicOn;
+  btnMusic.textContent = Sound.musicOn ? '🎵 音乐' : '🎵 已关';
+  btnMusic.classList.toggle('off', !Sound.musicOn);
+  if(Sound.musicOn) Sound.startMusic(); else Sound.stopMusic();
+}
+btnSfx.addEventListener('click', toggleSfx);
+btnMusic.addEventListener('click', toggleMusic);
+
+/* ============ 菜单 ============ */
+function showMenu(){
+  state = 'menu';
+  overlay.innerHTML =
+    '<div class="big">🐤 Flappy 小鸟</div>' +
+    '<div class="sub">点击开始 · 点击 / <span class="k">空格</span> / <span class="k">↑</span> 上扑<br>' +
+    '穿过一对管道 <b>+1</b> 分, 缺口会越来越窄<br>' +
+    '撞管道、落地或顶到天花板都会结束!<br>' +
+    '<span class="k">M</span> 音效 · <span class="k">N</span> 音乐 · <span class="k">R</span> 重开</div>' +
+    '<button class="btn" id="startBtn">点 击 开 始</button>';
+  overlay.classList.remove('hidden');
+  document.getElementById('startBtn').addEventListener('click', startGame);
+}
+
+/* ============ 启动 ============ */
+showMenu();
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>

@@ -48,6 +48,86 @@ const GAMES_CONFIG = {
       tags: ["经典", "休闲"],
       difficulty: "简单",
       addedDate: "2026-08-21"
+    },
+    {
+      id: "whack",
+      title: "打地鼠",
+      description: "快速反应，敲打冒出来的地鼠",
+      path: "games/whack.html",
+      icon: "🔨",
+      tags: ["休闲", "反应"],
+      difficulty: "简单",
+      addedDate: "2026-08-21"
+    },
+    {
+      id: "breakout",
+      title: "弹球打砖块",
+      description: "控制挡板反弹球，打碎所有砖块",
+      path: "games/breakout.html",
+      icon: "🧱",
+      tags: ["经典", "休闲"],
+      difficulty: "简单",
+      addedDate: "2026-08-21"
+    },
+    {
+      id: "shooter",
+      title: "飞机大战",
+      description: "操控战机射击敌机，躲避子弹",
+      path: "games/shooter.html",
+      icon: "✈️",
+      tags: ["动作", "射击"],
+      difficulty: "中等",
+      addedDate: "2026-08-21"
+    },
+    {
+      id: "catch",
+      title: "接水果",
+      description: "移动篮子接住掉落的水果",
+      path: "games/catch.html",
+      icon: "🧺",
+      tags: ["休闲", "反应"],
+      difficulty: "简单",
+      addedDate: "2026-08-21"
+    },
+    {
+      id: "minesweeper",
+      title: "扫雷",
+      description: "经典 Windows 扫雷，标旗推理排雷",
+      path: "games/minesweeper.html",
+      icon: "💣",
+      tags: ["益智", "经典"],
+      difficulty: "中等",
+      addedDate: "2026-08-21"
+    },
+    {
+      id: "memory",
+      title: "记忆翻牌",
+      description: "翻开卡牌，找出相同图案的对子",
+      path: "games/memory.html",
+      icon: "🃏",
+      tags: ["益智", "记忆"],
+      difficulty: "简单",
+      addedDate: "2026-08-21"
+    },
+    {
+      id: "gomoku",
+      title: "五子棋",
+      description: "黑白对弈，五子连珠获胜",
+      path: "games/gomoku.html",
+      icon: "⚫",
+      tags: ["棋牌", "策略"],
+      difficulty: "中等",
+      addedDate: "2026-08-21"
+    },
+    {
+      id: "flappy",
+      title: "Flappy 小鸟",
+      description: "点击屏幕让小鸟穿过管道缝隙",
+      path: "games/flappy.html",
+      icon: "🐦",
+      tags: ["休闲", "反应"],
+      difficulty: "中等",
+      addedDate: "2026-08-21"
     }
   ]
 };
