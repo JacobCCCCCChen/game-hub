@@ -1,0 +1,802 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="description" content="牟牟牛大战牟牟狗 - 互丢屎对战小游戏">
+<title>牟牟牛大战牟牟狗</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>💩</text></svg>">
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html,body { height:100%; }
+  body {
+    font-family:"Segoe UI","PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+    background: radial-gradient(1100px 650px at 50% -10%, #3a2a4a 0%, #201430 45%, #120a1c 100%);
+    color:#f2ecff; min-height:100vh; display:flex; align-items:center; justify-content:center; overflow-x:hidden;
+  }
+  #app { display:flex; flex-direction:column; align-items:center; gap:10px; padding:12px; width:100%; }
+  header { display:flex; align-items:center; gap:12px; flex-wrap:wrap; justify-content:center; }
+  h1 {
+    font-size:24px; letter-spacing:3px;
+    background:linear-gradient(90deg,#ffd6a5,#ff8fab,#c77dff,#8ecae6);
+    -webkit-background-clip:text; background-clip:text; color:transparent;
+  }
+  header button {
+    background:rgba(255,255,255,.08); border:1px solid rgba(255,255,255,.15);
+    color:#e9e2ff; border-radius:8px; padding:4px 10px; font-size:13px; cursor:pointer; transition:.15s;
+  }
+  header button:hover { background:rgba(255,255,255,.18); }
+  header button.off { opacity:.45; }
+  #wrap { position:relative; width:min(96vw, 960px); }
+  canvas#game {
+    display:block; width:100%; height:auto; border-radius:14px;
+    box-shadow:0 0 0 1px rgba(255,255,255,.12), 0 20px 60px rgba(0,0,0,.6);
+    touch-action:none; background:#0b1020;
+  }
+  #overlay {
+    position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center;
+    gap:12px; background:rgba(10,8,22,.74); backdrop-filter:blur(5px); border-radius:14px;
+    text-align:center; padding:18px; z-index:5;
+  }
+  #overlay.hidden { display:none; }
+  #overlay .big { font-size:32px; font-weight:800; letter-spacing:2px; }
+  #overlay .sub { font-size:13px; color:#cfc4ee; line-height:1.9; }
+  #overlay .sub b { color:#fff; }
+  #overlay .btn {
+    background:linear-gradient(135deg,#ff8fab,#c77dff); border:none; color:#fff; font-size:16px; font-weight:700;
+    padding:10px 30px; border-radius:999px; cursor:pointer; box-shadow:0 8px 24px rgba(255,120,180,.35);
+    transition:.15s; letter-spacing:1px; min-width:200px;
+  }
+  #overlay .btn.ghost { background:rgba(255,255,255,.1); box-shadow:none; border:1px solid rgba(255,255,255,.25); }
+  #overlay .btn:hover { transform:translateY(-2px); }
+  #overlay .row { display:flex; gap:10px; }
+  #overlay .warn { color:#ffd166; font-size:13px; font-weight:700; }
+
+  #touch {
+    display:none; grid-template-columns:1fr 1fr; gap:8px; width:min(640px, 96vw); margin-top:6px;
+  }
+  #touch .side { display:grid; grid-template-columns:repeat(2,1fr); gap:6px; }
+  #touch button {
+    background:rgba(255,255,255,.09); border:1px solid rgba(255,255,255,.18); color:#fff;
+    font-size:19px; padding:13px 0; border-radius:12px; cursor:pointer; user-select:none; touch-action:none;
+  }
+  #touch button:active { background:rgba(255,150,200,.35); transform:scale(.94); }
+  #touch .lbl { font-size:10px; display:block; color:#cbb8ee; font-weight:600; }
+  @media (pointer:coarse) { #touch { display:grid; } }
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <h1>💩 牟牟牛大战牟牟狗</h1>
+    <button id="btnSfx" title="音效开关 (M)">🔊 音效</button>
+    <button id="btnMusic" title="音乐开关 (N)">🎵 音乐</button>
+  </header>
+  <div id="wrap">
+    <canvas id="game" width="960" height="560"></canvas>
+    <div id="overlay"></div>
+  </div>
+  <div id="touch">
+    <div class="side">
+      <button data-p="1" data-k="left">◀<span class="lbl">牛·左</span></button>
+      <button data-p="1" data-k="right">▶<span class="lbl">牛·右</span></button>
+      <button data-p="1" data-k="jump">⬆<span class="lbl">跳</span></button>
+      <button data-p="1" data-k="throw">💩<span class="lbl">丢</span></button>
+    </div>
+    <div class="side">
+      <button data-p="2" data-k="left">◀<span class="lbl">狗·左</span></button>
+      <button data-p="2" data-k="right">▶<span class="lbl">狗·右</span></button>
+      <button data-p="2" data-k="jump">⬆<span class="lbl">跳</span></button>
+      <button data-p="2" data-k="throw">💩<span class="lbl">丢</span></button>
+    </div>
+  </div>
+</div>
+
+<script>
+'use strict';
+/* ============ 常量 ============ */
+const W = 960, H = 560, FLOOR = 500;
+const GRAV = 2200, JUMP_V = -780, MOVE_SPD = 350, POOP_GRAV = 1050;
+const MAX_HP = 10;
+const P1_KEYS = { left:['a','A'], right:['d','D'], jump:['w','W'], throw:['f','F'], dash:['g','G'] };
+const P2_KEYS = { left:['ArrowLeft'], right:['ArrowRight'], jump:['ArrowUp'], throw:['k','K'], dash:['l','L'] };
+
+/* ============ 音效引擎 ============ */
+const Sound = {
+  ctx:null, master:null, musicGain:null, noiseBuf:null,
+  sfxOn:true, musicOn:true, timer:null, step:0, nextTime:0,
+  STEP: 60/150/2,
+  BASS:[45,45,45,45,50,50,50,50,53,53,53,53,52,52,52,52,
+        43,43,43,43,48,48,48,48,52,52,52,52,50,50,50,50],
+  LEAD:[69,null,72,74,76,null,74,72,69,null,72,74,77,null,76,74,
+        67,null,71,74,76,null,74,71,72,null,76,79,77,null,74,72],
+  init(){
+    if(this.ctx) return;
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if(!AC) return;
+    this.ctx = new AC();
+    this.master = this.ctx.createGain();
+    this.master.gain.value = 0.5;
+    this.master.connect(this.ctx.destination);
+    this.musicGain = this.ctx.createGain();
+    this.musicGain.gain.value = 0.22;
+    this.musicGain.connect(this.master);
+  },
+  resume(){ if(this.ctx && this.ctx.state==='suspended') this.ctx.resume(); },
+  tone(f,dur,type,vol,slide,when){
+    if(!this.ctx || !this.sfxOn) return;
+    const t = when!==undefined ? when : this.ctx.currentTime;
+    const o = this.ctx.createOscillator(), g = this.ctx.createGain();
+    o.type = type;
+    o.frequency.setValueAtTime(Math.max(1,f), t);
+    if(slide) o.frequency.exponentialRampToValueAtTime(Math.max(1,f+slide), t+dur);
+    g.gain.setValueAtTime(0.0001,t);
+    g.gain.exponentialRampToValueAtTime(vol, t+0.012);
+    g.gain.exponentialRampToValueAtTime(0.0001, t+dur);
+    o.connect(g); g.connect(this.master);
+    o.start(t); o.stop(t+dur+0.05);
+  },
+  getNoise(){
+    if(!this.noiseBuf){
+      const len = this.ctx.sampleRate;
+      this.noiseBuf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+      const d = this.noiseBuf.getChannelData(0);
+      for(let i=0;i<len;i++) d[i] = Math.random()*2-1;
+    }
+    return this.noiseBuf;
+  },
+  noise(dur, freq, type, vol, when, q){
+    if(!this.ctx || !this.sfxOn) return;
+    const t = when!==undefined ? when : this.ctx.currentTime;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.getNoise(); src.loop = true;
+    const fl = this.ctx.createBiquadFilter();
+    fl.type = type || 'lowpass'; fl.frequency.value = freq || 1000;
+    if(q) fl.Q.value = q;
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t+0.012);
+    g.gain.exponentialRampToValueAtTime(0.0001, t+dur);
+    src.connect(fl); fl.connect(g); g.connect(this.master);
+    src.start(t); src.stop(t+dur+0.05);
+  },
+  note(f,dur,type,vol,when){
+    if(!this.ctx || !this.musicOn) return;
+    const o = this.ctx.createOscillator(), g = this.ctx.createGain();
+    o.type = type; o.frequency.value = f;
+    g.gain.setValueAtTime(0.0001, when);
+    g.gain.exponentialRampToValueAtTime(vol, when+0.02);
+    g.gain.exponentialRampToValueAtTime(0.0001, when+dur);
+    o.connect(g); g.connect(this.musicGain);
+    o.start(when); o.stop(when+dur+0.05);
+  },
+  midi(m){ return 440*Math.pow(2,(m-69)/12); },
+  fx:{
+    jump(){ Sound.tone(300,0.14,'square',0.10,220); },
+    throw(){ Sound.noise(0.12, 1600, 'bandpass', 0.28); Sound.tone(900,0.08,'triangle',0.08,-400); },
+    dash(){ Sound.noise(0.16, 2400, 'bandpass', 0.3); },
+    splat(){
+      Sound.noise(0.16, 650, 'lowpass', 0.5);
+      Sound.tone(170,0.14,'sine',0.30,-90);
+    },
+    shieldHit(){ Sound.tone(1250,0.06,'square',0.18); Sound.tone(820,0.09,'square',0.14); },
+    shieldBreak(){ Sound.noise(0.3, 2200, 'highpass', 0.4); Sound.tone(320,0.22,'sawtooth',0.2,-180); },
+    heal(){ Sound.tone(660,0.09,'triangle',0.16); Sound.tone(880,0.12,'triangle',0.16,0,Sound.ctx?Sound.ctx.currentTime+0.09:0); },
+    power(){ [523,659,784,1047].forEach((f,i)=>Sound.tone(f,0.1,'square',0.14,0,(Sound.ctx?Sound.ctx.currentTime:0)+i*0.07)); },
+    bomb(){
+      Sound.noise(0.55, 420, 'lowpass', 0.75);
+      Sound.tone(85,0.45,'sine',0.6,-50);
+      Sound.noise(0.3, 2600, 'highpass', 0.2, Sound.ctx?Sound.ctx.currentTime+0.05:0);
+    },
+    beep(){ Sound.tone(880,0.07,'square',0.12); },
+    win(){ [523,659,784,1047,1319].forEach((f,i)=>Sound.tone(f,0.22,'square',0.16,0,(Sound.ctx?Sound.ctx.currentTime:0)+i*0.13)); },
+    lose(){ [392,330,262,196,147].forEach((f,i)=>Sound.tone(f,0.28,'sawtooth',0.13,-20,(Sound.ctx?Sound.ctx.currentTime:0)+i*0.2)); }
+  },
+  startMusic(){
+    if(!this.ctx || !this.musicOn || this.timer) return;
+    this.nextTime = this.ctx.currentTime + 0.05;
+    this.step = 0;
+    this.timer = setInterval(()=>this.musicTick(), 80);
+  },
+  stopMusic(){ if(this.timer){ clearInterval(this.timer); this.timer=null; } },
+  musicTick(){
+    if(!this.musicOn){ this.stopMusic(); return; }
+    while(this.nextTime < this.ctx.currentTime + 0.35){
+      const i = this.step % 32;
+      const b = this.BASS[i]; if(b) this.note(this.midi(b), 0.19, 'triangle', 0.13, this.nextTime);
+      const l = this.LEAD[i]; if(l) this.note(this.midi(l), 0.17, 'square', 0.06, this.nextTime);
+      this.nextTime += this.STEP;
+      this.step++;
+    }
+  }
+};
+
+/* ============ DOM ============ */
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+const overlay = document.getElementById('overlay');
+const btnSfx = document.getElementById('btnSfx');
+const btnMusic = document.getElementById('btnMusic');
+const dpr = Math.min(window.devicePixelRatio||1, 2);
+canvas.width = W*dpr; canvas.height = H*dpr;
+ctx.scale(dpr, dpr);
+
+/* ============ 状态 ============ */
+let state = 'menu';                 // menu | playing | paused | over
+let mode = 'pvp';                   // pvp | ai
+let gameTime = 99;
+let t = 0, lastTs = 0, shake = 0, flash = 0, overTimer = 0;
+let p1, p2, poops = [], items = [], parts = [], texts = [];
+let itemTimer = 3;
+const KEYS = new Set();
+const touchHeld = { 1:{left:false,right:false,jump:false,throw:false}, 2:{left:false,right:false,jump:false,throw:false} };
+const dashReq = { 1:false, 2:false };
+
+/* ============ 角色 ============ */
+function makeFighter(name, emoji, x, isP1){
+  return {
+    name, emoji, isP1,
+    x, y:FLOOR, vx:0, vy:0, onGround:true, facingRight:isP1,
+    hp:MAX_HP, alive:true,
+    throwCd:0, dashCd:0, rapidT:0, speedT:0, shield:0, hitFlash:0,
+    squash:0, deadT:0
+  };
+}
+function resetFighters(){
+  p1 = makeFighter('牟牟牛','🐮', 160, true);
+  p2 = makeFighter('牟牟狗','🐶', W-160, false);
+  p1.facingRight = true; p2.facingRight = false;
+}
+resetFighters();
+
+/* ============ 输入 ============ */
+function keyIn(set, keys){ for(const k of keys) if(KEYS.has(k)) return true; return false; }
+function playerInput(f){
+  const n = f.isP1 ? 1 : 2;
+  const K = f.isP1 ? P1_KEYS : P2_KEYS;
+  const th = touchHeld[n] || {};
+  const inp = {
+    left: keyIn(KEYS,K.left) || th.left,
+    right: keyIn(KEYS,K.right) || th.right,
+    jump: keyIn(KEYS,K.jump) || th.jump,
+    throw: keyIn(KEYS,K.throw) || th.throw,
+    dash: dashReq[n]
+  };
+  dashReq[n] = false;
+  if(mode==='ai' && !f.isP1) return aiInput(f, inp);
+  return inp;
+}
+function aiInput(me, inp){
+  const opp = p1;
+  // 保持距离 + 对齐
+  const wantDist = 260;
+  const dx = opp.x - me.x;
+  const dy = opp.y - me.y;
+  let l=false, r=false;
+  if(Math.abs(dx) > wantDist + 40) { if(dx>0) r=true; else l=true; }
+  else if(Math.abs(dx) < wantDist - 90) { if(dx>0) l=true; else r=true; }
+  // 对齐 y
+  let jump = false;
+  if(Math.abs(dy) > 46 && me.onGround) jump = Math.random() < 0.6;
+  // 躲避飞来的屎
+  for(const p of poops){
+    if(p.owner===me) continue;
+    const rel = Math.sign(p.vx);
+    const toward = (p.x<me.x && p.vx>0) || (p.x>me.x && p.vx<0);
+    if(toward && Math.abs(p.x-me.x) < 130 && Math.abs(p.y-me.y) < 70){
+      if(Math.random() < 0.5) jump = true;
+    }
+  }
+  // 丢屎
+  let thr = false;
+  if(me.throwCd <= 0 && Math.abs(dy) < 120 && Math.random() < 0.04){
+    thr = true;
+  }
+  // 低血量去捡爱心
+  if(me.hp <= 4){
+    const heart = items.find(it=>it.type==='heart' && Math.abs(it.x-me.x)<400);
+    if(heart){
+      l = heart.x < me.x; r = heart.x > me.x;
+    }
+  }
+  return { left:l, right:r, jump, throw:thr, dash:false };
+}
+
+/* ============ 战斗逻辑 ============ */
+function fighterUpdate(f, dt, inp){
+  if(!f.alive) return;
+  const spd = MOVE_SPD * (f.speedT>0 ? 1.45 : 1);
+  const dir = (inp.left?-1:0) + (inp.right?1:0);
+  if(dir!==0){
+    f.vx += (dir*spd - f.vx) * Math.min(1, 10*dt);
+    f.facingRight = dir>0;
+  } else {
+    f.vx *= Math.max(0, 1-9*dt);
+  }
+  if(inp.jump && f.onGround){
+    f.vy = JUMP_V; f.onGround = false; f.squash = 1; Sound.fx.jump();
+  }
+  if(inp.dash && f.dashCd<=0){
+    f.dashCd = 1.2;
+    f.vx += (f.facingRight?1:-1) * 620;
+    Sound.fx.dash();
+    for(let i=0;i<8;i++) parts.push({x:f.x, y:f.y-30, vx:(Math.random()-0.5)*120, vy:(Math.random()-0.5)*120, life:0.35, max:0.35, size:6, color:'rgba(255,255,255,0.7)', grav:0});
+  }
+  f.vy += GRAV*dt;
+  f.x += f.vx*dt;
+  f.y += f.vy*dt;
+  if(f.y >= FLOOR){ f.y = FLOOR; f.vy = 0; if(!f.onGround){ f.squash = 1; } f.onGround = true; }
+  f.x = Math.max(40, Math.min(W-40, f.x));
+  // 计时
+  f.throwCd -= dt; f.dashCd -= dt;
+  f.rapidT = Math.max(0, f.rapidT-dt);
+  f.speedT = Math.max(0, f.speedT-dt);
+  f.hitFlash = Math.max(0, f.hitFlash-dt);
+  f.squash = Math.max(0, f.squash - 6*dt);
+  // 丢屎
+  if(inp.throw && f.throwCd<=0){
+    f.throwCd = f.rapidT>0 ? 0.15 : 0.45;
+    throwPoop(f);
+  }
+}
+function throwPoop(f){
+  const opp = f.isP1 ? p2 : p1;
+  if(!opp.alive) return;
+  const dir = Math.sign(opp.x - f.x) || (f.facingRight?1:-1);
+  poops.push({
+    x: f.x + dir*28, y: f.y-34,
+    vx: dir*(470 + Math.random()*90),
+    vy: -(150 + Math.random()*90),
+    r: 11, owner: f, dead:false, rot: Math.random()*6
+  });
+  Sound.fx.throw();
+  for(let i=0;i<4;i++) parts.push({x:f.x+dir*28, y:f.y-34, vx:dir*(60+Math.random()*80), vy:(Math.random()-0.5)*120, life:0.25, max:0.25, size:5, color:'#a5714f', grav:300});
+}
+function hitFighter(target, src){
+  if(!target.alive) return;
+  if(target.shield > 0){
+    target.shield--;
+    if(target.shield===0) Sound.fx.shieldBreak(); else Sound.fx.shieldHit();
+    target.vx += (target.x < src.x ? -260 : 260);
+    flash = 0.35;
+    for(let i=0;i<14;i++) parts.push({x:target.x, y:target.y-30, vx:(Math.random()-0.5)*420, vy:-Math.random()*300, life:0.5, max:0.5, size:5, color:'#6cc3ff', grav:500});
+    texts.push({x:target.x, y:target.y-96, txt:'🛡️ 格挡!', color:'#8fd0ff', t:0.8});
+    return;
+  }
+  target.hp--;
+  target.hitFlash = 0.35;
+  target.vx += (target.x < src.x ? -280 : 280);
+  shake = Math.min(shake+5, 10);
+  Sound.fx.splat();
+  texts.push({x:target.x, y:target.y-96, txt:'-1 💔', color:'#ff6b6b', t:0.9});
+  for(let i=0;i<16;i++) parts.push({x:target.x, y:target.y-30, vx:(Math.random()-0.5)*380, vy:-Math.random()*320-40, life:0.6, max:0.6, size:5, color:['#8a5a3b','#a5714f','#6b4423','#c48a5c'][i%4], grav:600});
+  if(target.hp <= 0) kill(target);
+}
+function kill(f){
+  f.alive = false;
+  f.deadT = 0;
+  Sound.fx.bomb();
+  shake = Math.min(shake+10, 16);
+  flash = 0.6;
+  for(let i=0;i<34;i++) parts.push({x:f.x, y:f.y-30, vx:(Math.random()-0.5)*560, vy:-Math.random()*480-60, life:0.9, max:0.9, size:6, color:['#ff8fab','#ffd6a5','#c77dff','#ffffff'][i%4], grav:700});
+  texts.push({x:f.x, y:f.y-110, txt:'💀 阵亡!', color:'#ff5252', t:1.2});
+  setTimeout(()=>{ if(state==='playing'){ state='over'; overTimer=0.8; Sound.stopMusic(); const w = f.isP1 ? p2 : p1; if(w.isP1) Sound.fx.win(); else Sound.fx.lose(); showResult((w.isP1?'🐮 ':'🐶 ')+w.name+' 获胜!', '血量: 🐮'+p1.hp+' vs 🐶'+p2.hp); } }, 700);
+}
+function endByTime(){
+  if(state!=='playing') return;
+  state='over'; overTimer=0.5; Sound.stopMusic();
+  if(p1.hp===p2.hp){ showResult('🤝 平局!','双方血量相同, 打平了!'); return; }
+  const w = p1.hp>p2.hp ? p1 : p2;
+  if(w.isP1) Sound.fx.win(); else Sound.fx.lose();
+  showResult((w.isP1?'🐮 ':'🐶 ')+w.name+' 获胜!', '血量: 🐮'+p1.hp+' vs 🐶'+p2.hp);
+}
+function showResult(big, sub){
+  setTimeout(()=>{
+    overlay.innerHTML = '<div class="big">'+big+'</div><div class="sub">'+sub+'<br>按 Enter 再来一局</div><button class="btn" id="againBtn">再 来 一 局</button>';
+    overlay.classList.remove('hidden');
+    document.getElementById('againBtn').addEventListener('click', startGame);
+  }, 800);
+}
+
+/* ============ 掉落物 ============ */
+function spawnItem(){
+  const types = [
+    {type:'heart', w:0.24}, {type:'triple', w:0.2}, {type:'shield', w:0.18},
+    {type:'speed', w:0.16}, {type:'bomb', w:0.22}
+  ];
+  let r = Math.random(), acc = 0, pick = types[0];
+  for(const x of types){ acc += x.w; if(r<=acc){ pick=x; break; } }
+  items.push({
+    type: pick.type, x: 90+Math.random()*(W-180), y: -20,
+    t: Math.random()*6, life: 13, phase: Math.random()*6
+  });
+}
+const ITEM_META = {
+  heart:  { e:'❤️', c:'#ff6b81', label:'+2 血量' },
+  triple: { e:'🔱', c:'#ffd166', label:'三连发!' },
+  shield: { e:'🛡️', c:'#6cc3ff', label:'护盾!' },
+  speed:  { e:'⚡', c:'#7cf5a3', label:'加速!' },
+  bomb:   { e:'💣', c:'#ff8c42', label:'💥 -2!' }
+};
+function applyItem(f, it){
+  switch(it.type){
+    case 'heart':  f.hp = Math.min(MAX_HP, f.hp+2); Sound.fx.heal(); break;
+    case 'triple': f.rapidT = 6; Sound.fx.power(); break;
+    case 'shield': f.shield = 2; Sound.fx.power(); break;
+    case 'speed':  f.speedT = 6; Sound.fx.power(); break;
+    case 'bomb':
+      f.hp -= 2;
+      f.hitFlash = 0.4;
+      f.vx += (Math.random()<0.5?-1:1)*420;
+      shake = Math.min(shake+9, 14);
+      flash = 0.5;
+      Sound.fx.bomb();
+      for(let i=0;i<26;i++) parts.push({x:f.x, y:f.y-30, vx:(Math.random()-0.5)*520, vy:-Math.random()*420-60, life:0.7, max:0.7, size:6, color:['#ff8c42','#ffd166','#ff5252','#5a5a5a'][i%4], grav:600});
+      texts.push({x:f.x, y:f.y-96, txt:'💥 -2', color:'#ff8c42', t:1});
+      if(f.hp<=0) kill(f);
+      break;
+  }
+  if(it.type!=='bomb'){
+    texts.push({x:f.x, y:f.y-96, txt:ITEM_META[it.type].e+' '+ITEM_META[it.type].label, color:ITEM_META[it.type].c, t:1});
+    for(let i=0;i<14;i++) parts.push({x:f.x, y:f.y-40, vx:(Math.random()-0.5)*260, vy:-Math.random()*260-30, life:0.5, max:0.5, size:4, color:ITEM_META[it.type].c, grav:400});
+  }
+}
+
+/* ============ 主更新 ============ */
+function update(dt){
+  t += dt;
+  if(state==='playing'){
+    gameTime -= dt;
+    if(gameTime <= 0) endByTime();
+    itemTimer -= dt;
+    if(itemTimer <= 0){ spawnItem(); itemTimer = 5 + Math.random()*4; }
+  }
+  // 掉落物
+  for(const it of items){
+    it.t += dt; it.life -= dt;
+    it.y += 55*dt;
+    if(it.y > FLOOR-18) it.y = FLOOR-18;
+    if(it.life <= 2 && Math.floor(it.life*6)%2===0) continue;
+  }
+  // 拾取检测
+  if(state==='playing'){
+    for(const f of [p1,p2]){
+      if(!f.alive) continue;
+      items = items.filter(it=>{
+        const dx = Math.abs(it.x-f.x), dy = Math.abs(it.y-(f.y-30));
+        if(dx<40 && dy<45){ applyItem(f, it); return false; }
+        return true;
+      });
+    }
+  }
+  items = items.filter(it=>it.life>0);
+  // 角色
+  if(state==='playing' || state==='over'){
+    for(const f of [p1,p2]){ if(f.alive) fighterUpdate(f, dt, playerInput(f)); }
+  }
+  // 屎
+  for(const p of poops){
+    if(p.dead) continue;
+    p.vy += POOP_GRAV*dt;
+    p.x += p.vx*dt; p.y += p.vy*dt;
+    p.rot += 6*dt;
+    if(p.y > FLOOR-6){ p.dead = true; for(let i=0;i<7;i++) parts.push({x:p.x, y:FLOOR-8, vx:(Math.random()-0.5)*200, vy:-Math.random()*140-20, life:0.4, max:0.4, size:4, color:'#8a5a3b', grav:500}); }
+    if(p.x < -30 || p.x > W+30){ p.dead = true; continue; }
+    if(state!=='playing') continue;
+    const tgt = p.owner.isP1 ? p2 : p1;
+    if(tgt.alive){
+      // 圆 vs 矩形
+      const hx = tgt.x, hy = tgt.y;
+      const cx = Math.max(hx-28, Math.min(p.x, hx+28));
+      const cy = Math.max(hy-58, Math.min(p.y, hy));
+      const ddx = p.x-cx, ddy = p.y-cy;
+      if(ddx*ddx + ddy*ddy < p.r*p.r){ p.dead = true; hitFighter(tgt, p); }
+    }
+  }
+  poops = poops.filter(p=>!p.dead);
+  // 粒子 / 文字
+  parts = parts.filter(pt=>{
+    pt.life -= dt;
+    pt.vy += (pt.grav||0)*dt;
+    pt.x += pt.vx*dt; pt.y += pt.vy*dt;
+    return pt.life > 0;
+  });
+  texts = texts.filter(tx=>{ tx.t -= dt; tx.y -= 40*dt; return tx.t>0; });
+  // 屏幕震动/闪光衰减
+  shake *= Math.max(0, 1-7*dt);
+  flash = Math.max(0, flash - 1.6*dt);
+  if(state==='over'){ overTimer -= dt; if(overTimer<=0){ /* 已由 showResult 处理 */ } }
+}
+
+/* ============ 绘制 ============ */
+function rrect(c,x,y,w,h,r){
+  c.beginPath();
+  c.moveTo(x+r,y);
+  c.arcTo(x+w,y,x+w,y+h,r);
+  c.arcTo(x+w,y+h,x,y+h,r);
+  c.arcTo(x,y+h,x,y,r);
+  c.arcTo(x,y,x+w,y,r);
+  c.closePath();
+}
+function drawBG(){
+  const g = ctx.createLinearGradient(0,0,0,H);
+  g.addColorStop(0,'#7ec8ff');
+  g.addColorStop(0.55,'#bde3ff');
+  g.addColorStop(0.78,'#8fd694');
+  g.addColorStop(1,'#5aa857');
+  ctx.fillStyle = g;
+  ctx.fillRect(0,0,W,H);
+  // 云
+  ctx.fillStyle = 'rgba(255,255,255,0.85)';
+  for(let i=0;i<5;i++){
+    const cx = ((i*263 + t*14) % (W+160)) - 80;
+    const cy = 60 + i*46;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, 46, 18, 0, 0, Math.PI*2); ctx.fill();
+    ctx.beginPath();
+    ctx.ellipse(cx+34, cy-12, 32, 15, 0, 0, Math.PI*2); ctx.fill();
+  }
+  // 草地
+  ctx.fillStyle = '#5aa857';
+  ctx.fillRect(0, FLOOR, W, H-FLOOR);
+  ctx.fillStyle = '#4a9449';
+  for(let i=0;i<26;i++){
+    const gx = (i*41 + 17) % W, gw = 26;
+    ctx.fillRect(gx, FLOOR, gw, 8);
+  }
+  // 地面线条
+  ctx.strokeStyle = 'rgba(255,255,255,0.35)';
+  ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.moveTo(0, FLOOR); ctx.lineTo(W, FLOOR); ctx.stroke();
+}
+function drawFighter(f){
+  if(!f.alive) return;
+  const x = f.x, y = f.y;
+  // 影子
+  ctx.fillStyle = 'rgba(0,0,0,0.22)';
+  ctx.beginPath(); ctx.ellipse(x, FLOOR+8, 28, 7, 0, 0, Math.PI*2); ctx.fill();
+  // 跳跃/落地缩放
+  const sy = f.onGround ? 1 : (f.vy<0 ? 1.18 : 0.86);
+  const syy = 1 + f.squash*0.14;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(f.facingRight?1:-1, 1/sy * syy);
+  ctx.font = '52px serif';
+  ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
+  ctx.fillText(f.emoji, 0, -6);
+  ctx.restore();
+  // 受击红光
+  if(f.hitFlash > 0){
+    ctx.fillStyle = 'rgba(255,60,60,'+(f.hitFlash*2.2).toFixed(2)+')';
+    ctx.beginPath(); ctx.arc(x, y-28, 30, 0, Math.PI*2); ctx.fill();
+  }
+  // 护盾光环
+  if(f.shield > 0){
+    ctx.strokeStyle = 'rgba(108,195,255,0.9)';
+    ctx.lineWidth = 3;
+    ctx.setLineDash([10,8]);
+    ctx.lineDashOffset = -t*60;
+    ctx.beginPath(); ctx.arc(x, y-30, 36, 0, Math.PI*2); ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = 'rgba(108,195,255,0.25)';
+    ctx.beginPath(); ctx.arc(x, y-30, 36, 0, Math.PI*2); ctx.fill();
+  }
+  // 名字 + 血条
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.font = 'bold 17px "Microsoft YaHei", sans-serif';
+  ctx.fillStyle = f.isP1 ? '#3b6bff' : '#ff6bb5';
+  ctx.fillText(f.name, x, y-92);
+  // 10 格血量
+  for(let i=0;i<MAX_HP;i++){
+    const hx = x - (MAX_HP-1)*8 + i*16;
+    rrect(ctx, hx-6, y-78, 12, 12, 3);
+    ctx.fillStyle = i < f.hp ? '#ff5b5b' : 'rgba(255,255,255,0.2)';
+    ctx.fill();
+    if(i < f.hp){
+      ctx.fillStyle = 'rgba(255,255,255,0.5)';
+      rrect(ctx, hx-4, y-76, 5, 3, 1.5); ctx.fill();
+    }
+  }
+  // 状态图标
+  let icons = '';
+  if(f.rapidT>0) icons += '🔱';
+  if(f.shield>0) icons += '🛡️';
+  if(f.speedT>0) icons += '⚡';
+  if(icons){
+    ctx.font = '13px serif';
+    ctx.fillText(icons, x, y-58);
+  }
+}
+function drawPoop(p){
+  ctx.save();
+  ctx.translate(p.x, p.y);
+  ctx.rotate(p.rot);
+  ctx.font = '22px serif';
+  ctx.textAlign='center'; ctx.textBaseline='middle';
+  ctx.fillText('💩', 0, 0);
+  ctx.restore();
+}
+function drawItems(){
+  for(const it of items){
+    if(it.life<=2 && Math.floor(it.life*6)%2===0) continue;
+    const m = ITEM_META[it.type];
+    const bob = Math.sin(t*3 + it.phase)*4;
+    const yy = it.y + bob;
+    // 光环
+    ctx.fillStyle = m.c + '33';
+    ctx.beginPath(); ctx.arc(it.x, yy, 20, 0, Math.PI*2); ctx.fill();
+    ctx.strokeStyle = m.c + '88';
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(it.x, yy, 20, 0, Math.PI*2); ctx.stroke();
+    ctx.font = '24px serif';
+    ctx.textAlign='center'; ctx.textBaseline='middle';
+    ctx.fillText(m.e, it.x, yy+2);
+  }
+}
+function drawHUD(){
+  ctx.fillStyle = 'rgba(12,14,40,0.45)';
+  rrect(ctx, 0, 0, W, 44, 0); ctx.fill();
+  ctx.textAlign='center'; ctx.textBaseline='middle';
+  ctx.font = 'bold 20px "Microsoft YaHei", sans-serif';
+  ctx.fillStyle = '#fff';
+  ctx.fillText(Math.max(0, Math.ceil(gameTime)), W/2, 23);
+  ctx.font = '13px "Microsoft YaHei", sans-serif';
+  ctx.fillStyle = '#b9c6ee';
+  ctx.fillText('⏱ 剩余时间', W/2, 40);
+  // 玩家名
+  ctx.textAlign='left';
+  ctx.font = 'bold 16px "Microsoft YaHei", sans-serif';
+  ctx.fillStyle = '#8fd0ff';
+  ctx.fillText('🐮 牟牟牛', 14, 20);
+  ctx.textAlign='right';
+  ctx.fillStyle = '#ff9ecb';
+  ctx.fillText('牟牟狗 🐶', W-14, 20);
+}
+function drawParts(){
+  for(const pt of parts){
+    ctx.globalAlpha = Math.max(0, pt.life/pt.max);
+    ctx.fillStyle = pt.color;
+    ctx.beginPath(); ctx.arc(pt.x, pt.y, pt.size, 0, Math.PI*2); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
+function drawTexts(){
+  ctx.textAlign='center'; ctx.textBaseline='middle';
+  ctx.font = 'bold 20px "Microsoft YaHei", sans-serif';
+  for(const tx of texts){
+    ctx.globalAlpha = Math.min(1, tx.t*2);
+    ctx.fillStyle = tx.color;
+    ctx.fillText(tx.txt, tx.x, tx.y);
+  }
+  ctx.globalAlpha = 1;
+}
+function draw(){
+  ctx.save();
+  if(shake>0.2) ctx.translate((Math.random()-0.5)*shake, (Math.random()-0.5)*shake);
+  drawBG();
+  drawItems();
+  for(const p of poops) drawPoop(p);
+  drawFighter(p1);
+  drawFighter(p2);
+  drawParts();
+  drawTexts();
+  ctx.restore();
+  drawHUD();
+  if(flash>0){
+    ctx.fillStyle = 'rgba(255,120,60,'+(flash*0.35).toFixed(2)+')';
+    ctx.fillRect(0,0,W,H);
+  }
+}
+
+/* ============ 流程 ============ */
+function startGame(){
+  Sound.init(); Sound.resume();
+  resetFighters();
+  poops=[]; items=[]; parts=[]; texts=[];
+  gameTime = 99; itemTimer = 3;
+  shake=0; flash=0; t=0;
+  state = 'playing';
+  overlay.classList.add('hidden');
+  // 人机模式隐藏 P2 触屏
+  document.querySelectorAll('#touch .side')[1].style.display = (mode==='ai') ? 'none' : '';
+  Sound.fx.beep();
+  texts.push({x:W/2, y:220, txt:'💩 开战!', color:'#ffffff', t:1.2});
+  Sound.startMusic();
+}
+function pauseGame(){
+  if(state!=='playing') return;
+  state='paused';
+  Sound.stopMusic();
+  overlay.innerHTML = '<div class="big">⏸ 已暂停</div><div class="sub">按 P / Enter 继续</div><button class="btn" id="resumeBtn">继 续</button>';
+  overlay.classList.remove('hidden');
+  document.getElementById('resumeBtn').addEventListener('click', resumeGame);
+}
+function resumeGame(){
+  if(state!=='paused') return;
+  state='playing';
+  overlay.classList.add('hidden');
+  Sound.resume(); Sound.startMusic();
+  lastTs = 0;
+}
+function showMenu(){
+  state='menu';
+  overlay.innerHTML =
+    '<div class="big">💩 牟牟牛大战牟牟狗</div>' +
+    '<div class="sub">互相丢<b>屎</b>! 被击中扣 1 血, 10 血归零阵亡。<br>' +
+    '随机掉落: ❤️回血 🔱连发 🛡️护盾 ⚡加速 💣炸弹<br><br>' +
+    '🐮 牟牟牛: <b>A/D</b> 移动 · <b>W</b> 跳 · <b>F</b> 丢屎 · <b>G</b> 冲刺<br>' +
+    '🐶 牟牟狗: <b>←/→</b> 移动 · <b>↑</b> 跳 · <b>K</b> 丢屎 · <b>L</b> 冲刺</div>' +
+    '<div class="row"><button class="btn" id="mPvp">👥 双人对战</button>' +
+    '<button class="btn ghost" id="mAi">🤖 人机对战</button></div>';
+  overlay.classList.remove('hidden');
+  document.getElementById('mPvp').addEventListener('click', ()=>{ mode='pvp'; startGame(); });
+  document.getElementById('mAi').addEventListener('click', ()=>{ mode='ai'; startGame(); });
+  // 人机模式隐藏 P2 触屏
+  document.querySelectorAll('#touch .side')[1].style.display = (mode==='ai') ? 'none' : '';
+}
+
+/* ============ 主循环 ============ */
+function loop(ts){
+  requestAnimationFrame(loop);
+  if(!lastTs) lastTs = ts;
+  let dt = Math.min((ts-lastTs)/1000, 0.05);
+  lastTs = ts;
+  if(state!=='paused') update(dt);
+  draw();
+}
+
+/* ============ 键盘 ============ */
+window.addEventListener('keydown', e=>{
+  if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown',' '].includes(e.key)) e.preventDefault();
+  Sound.init(); Sound.resume();
+  const k = e.key;
+  if(k==='p'||k==='P'||k==='Escape'){
+    if(state==='playing') pauseGame(); else if(state==='paused') resumeGame();
+    return;
+  }
+  if(k==='m'||k==='M'){ toggleSfx(); return; }
+  if(k==='n'||k==='N'){ toggleMusic(); return; }
+  if(k==='Enter' && !e.repeat){
+    if(state==='menu') startGame();
+    else if(state==='over' || state==='paused') { if(state==='over') startGame(); else resumeGame(); }
+    return;
+  }
+  KEYS.add(k);
+  if(k==='g'||k==='G') dashReq[1] = true;
+  if(k==='l'||k==='L') dashReq[2] = true;
+});
+window.addEventListener('keyup', e=>{ KEYS.delete(e.key); });
+window.addEventListener('blur', ()=>{ if(state==='playing') pauseGame(); });
+
+/* ============ 触屏 ============ */
+document.querySelectorAll('#touch button').forEach(b=>{
+  const p = +b.dataset.p, k = b.dataset.k;
+  const set = (v)=>{ touchHeld[p][k] = v; };
+  b.addEventListener('pointerdown', ev=>{ ev.preventDefault(); Sound.init(); Sound.resume(); set(true); if(k==='throw') Sound.fx.throw(); });
+  b.addEventListener('pointerup', ()=>set(false));
+  b.addEventListener('pointercancel', ()=>set(false));
+  b.addEventListener('pointerleave', ()=>set(false));
+});
+
+/* ============ 音效开关 ============ */
+function toggleSfx(){
+  Sound.sfxOn = !Sound.sfxOn;
+  btnSfx.textContent = Sound.sfxOn ? '🔊 音效' : '🔇 静音';
+  btnSfx.classList.toggle('off', !Sound.sfxOn);
+  if(Sound.sfxOn && Sound.ctx) Sound.fx.power();
+}
+function toggleMusic(){
+  Sound.musicOn = !Sound.musicOn;
+  btnMusic.textContent = Sound.musicOn ? '🎵 音乐' : '🎵 已关';
+  btnMusic.classList.toggle('off', !Sound.musicOn);
+  if(Sound.musicOn) Sound.startMusic(); else Sound.stopMusic();
+}
+btnSfx.addEventListener('click', toggleSfx);
+btnMusic.addEventListener('click', toggleMusic);
+
+/* ============ 启动 ============ */
+showMenu();
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
