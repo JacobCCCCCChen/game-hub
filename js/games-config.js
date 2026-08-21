@@ -128,6 +128,16 @@ const GAMES_CONFIG = {
       tags: ["休闲", "反应"],
       difficulty: "中等",
       addedDate: "2026-08-21"
+    },
+    {
+      id: "bubble_burst",
+      title: "同色消消消",
+      description: "刺破连续同色小气球",
+      path: "games/bubble_burst.html",
+      icon: "🎈",
+      tags: ["休闲"],
+      difficulty: "中等",
+      addedDate: "2026-08-21"
     }
   ]
 };
