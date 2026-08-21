@@ -38,6 +38,16 @@ const GAMES_CONFIG = {
       tags: ["经典", "休闲"],
       difficulty: "简单",
       addedDate: "2026-08-21"
+    },
+    {
+      id: "tetris",
+      title: "俄罗斯方块",
+      description: "经典堆叠小游戏",
+      path: "games/tetris.html",
+      icon: "🧱",
+      tags: ["经典", "休闲"],
+      difficulty: "简单",
+      addedDate: "2026-08-21"
     }
   ]
 };
