@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<meta name="description" content="五子棋人机对战小游戏 - 带音效">
+<meta name="description" content="五子棋双人/人机对战小游戏 - 带音效">
 <title>五子棋</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>⚫</text></svg>">
 <style>
@@ -202,10 +202,13 @@ ctx.scale(dpr, dpr);
 let board = Array.from({length:GRID}, ()=>new Array(GRID).fill(0));
 let history = [], lastMove = null, winLine = null, lastResult = null;
 let state = 'menu', turn = HUMAN, currentFirst = 'player';
+let mode = 'ai';                     // 'ai' 人机对战 | 'pvp' 双人对战
 let aiThinking = false, aiTimer = null, winPulse = 0;
 let cursorX = 7, cursorY = 7, hover = null;
 let stats = {w:0, l:0, d:0};
+let pvpStats = {b:0, w:0, d:0};      // 双人: 黑胜/白胜/平
 try{ stats = Object.assign({w:0,l:0,d:0}, JSON.parse(localStorage.getItem('gomoku_stats')||'{}')); }catch(e){}
+try{ pvpStats = Object.assign({b:0,w:0,d:0}, JSON.parse(localStorage.getItem('gomoku_pvp_stats')||'{}')); }catch(e){}
 updateStats();
 
 /* ============ 工具 ============ */
@@ -222,15 +225,39 @@ function inBoard(x,y){ return x>=0 && x<GRID && y>=0 && y<GRID; }
 function other(p){ return p===HUMAN ? AI : HUMAN; }
 function firstPlayerNum(){ return currentFirst==='player' ? HUMAN : AI; }
 function saveStats(){ try{ localStorage.setItem('gomoku_stats', JSON.stringify(stats)); }catch(e){} }
+function savePvp(){ try{ localStorage.setItem('gomoku_pvp_stats', JSON.stringify(pvpStats)); }catch(e){} }
 function updateStats(){
-  elWins.textContent = stats.w;
-  elLosses.textContent = stats.l;
-  elDraws.textContent = stats.d;
+  if(mode==='pvp'){
+    elWins.textContent = pvpStats.b;
+    elLosses.textContent = pvpStats.w;
+    elDraws.textContent = pvpStats.d;
+  } else {
+    elWins.textContent = stats.w;
+    elLosses.textContent = stats.l;
+    elDraws.textContent = stats.d;
+  }
+}
+function updateHudLabels(){
+  const lbls = document.querySelectorAll('#hud .box .lbl');
+  if(mode==='pvp'){
+    lbls[1].textContent = '黑胜';
+    lbls[2].textContent = '白胜';
+    lbls[3].textContent = '平';
+  } else {
+    lbls[1].textContent = '胜';
+    lbls[2].textContent = '负';
+    lbls[3].textContent = '平';
+  }
 }
 function updateUndoBtn(){ btnUndo.disabled = history.length===0; }
 function updateTurnLabel(){
-  if(state==='menu'){ elTurn.textContent = '选择先手'; }
-  else if(state==='over'){ elTurn.textContent = lastResult===HUMAN ? '你赢了' : lastResult===AI ? 'AI 获胜' : '平局'; }
+  if(state==='menu'){ elTurn.textContent = '选择模式'; }
+  else if(state==='over'){
+    elTurn.textContent = mode==='pvp'
+      ? (lastResult===HUMAN ? '黑方胜' : lastResult===AI ? '白方胜' : '平局')
+      : (lastResult===HUMAN ? '你赢了' : lastResult===AI ? 'AI 获胜' : '平局');
+  }
+  else if(mode==='pvp'){ elTurn.textContent = turn===HUMAN ? '⚫ 黑方落子' : '⚪ 白方落子'; }
   else if(turn===HUMAN){ elTurn.textContent = '轮到你了'; }
   else { elTurn.textContent = 'AI 思考中…'; }
 }
@@ -321,20 +348,29 @@ function maybeThreat(x,y,player){
 }
 
 /* ============ 流程 ============ */
+function canPlace(x,y){
+  return state==='playing' && !aiThinking && inBoard(x,y) && board[x][y]===0;
+}
 function canPlayerPlace(x,y){
-  return state==='playing' && turn===HUMAN && !aiThinking && inBoard(x,y) && board[x][y]===0;
+  if(!canPlace(x,y)) return false;
+  if(mode==='pvp') return true;      // 双人: 轮到谁谁就能落子
+  return turn===HUMAN;               // 人机: 仅玩家回合可落子
+}
+function placeStone(x,y,player){
+  board[x][y] = player;
+  history.push({x,y,player});
+  lastMove = {x,y};
+  Sound.fx.place();
+  if(afterPlace(x,y,player)){ updateUndoBtn(); updateTurnLabel(); return; }
+  if(mode==='ai') maybeThreat(x,y,player);
+  turn = other(player);
+  updateTurnLabel(); updateUndoBtn();
+  if(mode==='ai' && turn===AI) scheduleAI();
 }
 function playerMove(x,y){
   if(!canPlayerPlace(x,y)) return;
   Sound.init(); Sound.resume();
-  board[x][y] = HUMAN;
-  history.push({x,y,player:HUMAN});
-  lastMove = {x,y};
-  Sound.fx.place();
-  if(afterPlace(x,y,HUMAN)){ updateUndoBtn(); updateTurnLabel(); return; }
-  maybeThreat(x,y,HUMAN);
-  turn = AI; updateTurnLabel(); updateUndoBtn();
-  scheduleAI();
+  placeStone(x,y,turn);              // 双人: 当前回合方; 人机: 玩家(黑)
 }
 function scheduleAI(){
   aiThinking = true;
@@ -344,28 +380,37 @@ function scheduleAI(){
     aiTimer = null; aiThinking = false;
     const mv = bestMove();
     if(!mv){ endGame(0); return; }
-    board[mv.x][mv.y] = AI;
-    history.push({x:mv.x,y:mv.y,player:AI});
-    lastMove = {x:mv.x,y:mv.y};
-    Sound.fx.place();
-    if(afterPlace(mv.x,mv.y,AI)){ updateUndoBtn(); updateTurnLabel(); return; }
-    maybeThreat(mv.x,mv.y,AI);
-    turn = HUMAN; updateTurnLabel(); updateUndoBtn();
+    placeStone(mv.x,mv.y,AI);
   }, delay);
 }
 function endGame(winner){
   state = 'over';
   lastResult = winner;
   Sound.stopMusic();
-  if(winner===HUMAN){ stats.w++; Sound.fx.win(); }
-  else if(winner===AI){ stats.l++; Sound.fx.lose(); }
-  else { stats.d++; Sound.fx.draw(); }
-  saveStats(); updateStats();
-  const big = winner===HUMAN ? '🎉 你赢了!' : winner===AI ? '🤖 AI 获胜' : '🤝 平局';
-  const who = winner===HUMAN ? '你执黑五子连珠!' : winner===AI ? 'AI 白棋五子连珠' : '棋盘已满, 难分胜负';
+  if(mode==='pvp'){
+    if(winner===HUMAN){ pvpStats.b++; Sound.fx.win(); }
+    else if(winner===AI){ pvpStats.w++; Sound.fx.win(); }
+    else { pvpStats.d++; Sound.fx.draw(); }
+    savePvp();
+  } else {
+    if(winner===HUMAN){ stats.w++; Sound.fx.win(); }
+    else if(winner===AI){ stats.l++; Sound.fx.lose(); }
+    else { stats.d++; Sound.fx.draw(); }
+    saveStats();
+  }
+  updateStats();
+  const s = mode==='pvp'
+    ? '黑胜 <b>'+pvpStats.b+'</b> · 白胜 <b>'+pvpStats.w+'</b> · 平 <b>'+pvpStats.d+'</b>'
+    : '胜 <b>'+stats.w+'</b> · 负 <b>'+stats.l+'</b> · 平 <b>'+stats.d+'</b>';
+  const big = mode==='pvp'
+    ? (winner===HUMAN ? '🎉 黑方获胜!' : winner===AI ? '🎉 白方获胜!' : '🤝 平局')
+    : (winner===HUMAN ? '🎉 你赢了!' : winner===AI ? '🤖 AI 获胜' : '🤝 平局');
+  const who = mode==='pvp'
+    ? (winner===HUMAN ? '黑方五子连珠!' : winner===AI ? '白方五子连珠' : '棋盘已满, 难分胜负')
+    : (winner===HUMAN ? '你执黑五子连珠!' : winner===AI ? 'AI 白棋五子连珠' : '棋盘已满, 难分胜负');
   overlay.innerHTML =
     '<div class="big">'+big+'</div>' +
-    '<div class="sub">'+who+'<br>胜 <b>'+stats.w+'</b> · 负 <b>'+stats.l+'</b> · 平 <b>'+stats.d+'</b><br>按 <span class="k">Enter</span> 或 <span class="k">R</span> 再来一局</div>' +
+    '<div class="sub">'+who+'<br>'+s+'<br>按 <span class="k">Enter</span> 或 <span class="k">R</span> 再来一局</div>' +
     '<div class="row">' +
     '<button class="btn" id="againBtn">再 来 一 局</button>' +
     '<button class="btn ghost" id="menuBtn">返 回 菜 单</button>' +
@@ -376,6 +421,27 @@ function endGame(winner){
 }
 function undo(){
   if(state==='menu') return;
+  if(mode==='pvp'){
+    // 双人: 悔 1 手
+    if(state==='over'){
+      if(lastResult===HUMAN) pvpStats.b = Math.max(0,pvpStats.b-1);
+      else if(lastResult===AI) pvpStats.w = Math.max(0,pvpStats.w-1);
+      else pvpStats.d = Math.max(0,pvpStats.d-1);
+      lastResult = null;
+      savePvp(); updateStats();
+      state = 'playing';
+      winLine = null;
+      hideOverlay();
+      Sound.resume(); Sound.startMusic();
+    }
+    const m = history.pop();
+    if(m) board[m.x][m.y] = 0;
+    lastMove = history.length ? history[history.length-1] : null;
+    turn = history.length%2===0 ? HUMAN : AI;
+    hover = null;
+    updateTurnLabel(); updateUndoBtn();
+    return;
+  }
   const wasThinking = aiTimer!==null;      // AI 还没落子, 只撤玩家 1 手
   if(aiTimer){ clearTimeout(aiTimer); aiTimer=null; }
   aiThinking = false;
@@ -398,8 +464,10 @@ function undo(){
   updateTurnLabel(); updateUndoBtn();
   if(state==='playing' && turn===AI) scheduleAI();
 }
-function startGame(first){
+function startGame(first, m){
   if(first) currentFirst = first;
+  if(m) mode = m;
+  if(mode==='pvp') currentFirst = 'player';   // 双人固定黑方先手
   Sound.init(); Sound.resume();
   board = Array.from({length:GRID}, ()=>new Array(GRID).fill(0));
   history = []; lastMove = null; winLine = null; lastResult = null;
@@ -410,24 +478,39 @@ function startGame(first){
   cursorX = 7; cursorY = 7;
   hideOverlay();
   Sound.startMusic();
+  updateHudLabels();
+  updateStats();
   updateTurnLabel(); updateUndoBtn();
-  if(turn===AI) scheduleAI();
+  if(mode==='ai' && turn===AI) scheduleAI();
 }
 function showMenu(){
   state = 'menu';
   Sound.stopMusic();
   overlay.innerHTML =
     '<div class="big">⚫⚪ 五子棋</div>' +
-    '<div class="sub">15×15 棋盘 · 你执 <b>黑棋</b>, 五子连珠即胜<br>' +
+    '<div class="sub">15×15 棋盘 · 五子连珠即胜<br>' +
     '点击 / 触屏 / <span class="k">↑↓←→</span>+<span class="k">Enter</span> 落子<br>' +
     '<span class="k">U</span> 悔棋 · <span class="k">R</span> 重开 · <span class="k">M</span> 音效 · <span class="k">N</span> 音乐</div>' +
     '<div class="row">' +
-    '<button class="btn" id="btnPFirst">⚫ 玩家先手</button>' +
-    '<button class="btn ghost" id="btnAFirst">⚪ AI 先手</button>' +
+    '<button class="btn" id="mPvp">👥 双人对战</button>' +
+    '<button class="btn ghost" id="mAi">🤖 人机对战</button>' +
     '</div>';
   overlay.classList.remove('hidden');
-  document.getElementById('btnPFirst').addEventListener('click', ()=>startGame('player'));
-  document.getElementById('btnAFirst').addEventListener('click', ()=>startGame('ai'));
+  document.getElementById('mPvp').addEventListener('click', ()=>startGame('player','pvp'));
+  document.getElementById('mAi').addEventListener('click', showAiMenu);
+}
+function showAiMenu(){
+  overlay.innerHTML =
+    '<div class="big">🤖 人机对战</div>' +
+    '<div class="sub">你执 <b>黑棋</b>, 挑战 AI<br>选择谁先手</div>' +
+    '<div class="row">' +
+    '<button class="btn" id="btnPFirst">⚫ 玩家先手</button>' +
+    '<button class="btn ghost" id="btnAFirst">⚪ AI 先手</button>' +
+    '<button class="btn ghost" id="backBtn">返 回</button>' +
+    '</div>';
+  document.getElementById('btnPFirst').addEventListener('click', ()=>startGame('player','ai'));
+  document.getElementById('btnAFirst').addEventListener('click', ()=>startGame('ai','ai'));
+  document.getElementById('backBtn').addEventListener('click', showMenu);
 }
 function hideOverlay(){ overlay.classList.add('hidden'); }
 
@@ -525,7 +608,7 @@ function draw(){
   drawWood();
   drawGrid();
   drawCoords();
-  if(hover && canPlayerPlace(hover.x,hover.y)) drawStone(hover.x,hover.y,HUMAN,0.45);   // 悬停预览
+  if(hover && canPlayerPlace(hover.x,hover.y)) drawStone(hover.x,hover.y,turn,0.45);   // 悬停预览(按当前回合方颜色)
   for(let x=0;x<GRID;x++) for(let y=0;y<GRID;y++) if(board[x][y]) drawStone(x,y,board[x][y],1);
   if(winLine){                                 // 胜利高亮: 脉冲光环
     winPulse += 0.06;
@@ -543,7 +626,7 @@ function draw(){
     }
   }
   if(lastMove) drawLastDot();                  // 最后一手小红点
-  if(state==='playing' && turn===HUMAN && !aiThinking) drawCursor();
+  if(state==='playing' && !aiThinking && (mode==='pvp' || turn===HUMAN)) drawCursor();
 }
 
 /* ============ 主循环 ============ */
@@ -587,7 +670,7 @@ window.addEventListener('keydown', e=>{
   if(k==='u'||k==='U'){ undo(); return; }
   if(k==='r'||k==='R'){ if(state!=='menu') startGame(currentFirst); return; }
   if(k==='Enter' && !e.repeat){
-    if(state==='menu'){ startGame('player'); return; }
+    if(state==='menu'){ startGame('player', mode); return; }
     if(state==='over'){ startGame(currentFirst); return; }
     if(state==='playing' && turn===HUMAN && !aiThinking && board[cursorX][cursorY]===0){ playerMove(cursorX,cursorY); return; }
     return;
